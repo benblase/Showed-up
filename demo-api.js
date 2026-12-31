@@ -86,20 +86,20 @@ export function createDemoApi() {
         .filter((s) => s.started_at >= sinceISO || !s.ended_at)
         .sort((a, b) => b.started_at.localeCompare(a.started_at)));
     },
-    async startSession(userId) {
+    async startSession(userId, sport) {
       if (db.sessions.some((s) => s.user_id === userId && !s.ended_at)) throw new Error('Es läuft bereits eine Session.');
-      const s = { id: crypto.randomUUID(), user_id: userId, started_at: new Date().toISOString(), ended_at: null, sport: 'gym', details: {}, note: null, photo_path: null };
-      db.sessions.push(s); save(); return s;
+      const s = { id: crypto.randomUUID(), user_id: userId, started_at: new Date().toISOString(), ended_at: null, sport, details: {}, note: null, photo_path: null };
+      db.sessions.push(s); save(); return structuredClone(s);
     },
-    async finishSession(session, { startedAt, endedAt, sport, details, note, photo }) {
+    async updateSession(session, { startedAt, endedAt, sport, details, note, photo }) {
       const s = db.sessions.find((x) => x.id === session.id);
       Object.assign(s, { started_at: startedAt, ended_at: endedAt, sport, details, note: note || null });
       const p = storePhoto(photo); if (p) s.photo_path = p;
-      save();
+      save(); return structuredClone(s);
     },
     async addSession(userId, { startedAt, endedAt, sport, details, note, photo }) {
-      db.sessions.push({ id: crypto.randomUUID(), user_id: userId, started_at: startedAt, ended_at: endedAt, sport, details, note: note || null, photo_path: storePhoto(photo) });
-      save();
+      const s = { id: crypto.randomUUID(), user_id: userId, started_at: startedAt, ended_at: endedAt, sport, details, note: note || null, photo_path: storePhoto(photo) };
+      db.sessions.push(s); save(); return structuredClone(s);
     },
     async deleteSession(session) { db.sessions = db.sessions.filter((s) => s.id !== session.id); save(); },
     async photoUrls(paths) {
