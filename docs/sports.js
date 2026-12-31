@@ -11,9 +11,15 @@ export const SPORTS = [
   { id: 'hiit', emoji: '🔥', label: 'HIIT-Kurs', fields: [] },
   { id: 'pilates', emoji: '🩰', label: 'Pilates', fields: [] },
   { id: 'yoga', emoji: '🧘', label: 'Yoga', fields: [] },
+  { id: 'swim', emoji: '🏊', label: 'Schwimmen', fields: ['distance'] },
+  { id: 'box', emoji: '🥊', label: 'Boxen', fields: [] },
+  { id: 'walk', emoji: '🚶', label: 'Gehen', fields: ['distance'] },
+  { id: 'other', emoji: '💪', label: 'Sonstiges', fields: [] },
 ];
 
 export const WORKOUTS = ['Push', 'Pull', 'Beine', 'Oberkörper', 'Unterkörper', 'Ganzkörper', 'Core', 'Cardio'];
 
-export const sportById = (id) => SPORTS.find((s) => s.id === id) || SPORTS[0];
+// Importierte Trainings, deren Sportart nicht erkennbar war (steht nicht zur Auswahl)
+const OPEN = { id: 'open', emoji: '🤷', label: 'Sportart offen', fields: [] };
+export const sportById = (id) => SPORTS.find((s) => s.id === id) || OPEN;
 export const sportName = (id) => { const s = sportById(id); return `${s.emoji} ${s.label}`; };

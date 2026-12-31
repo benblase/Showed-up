@@ -2,7 +2,7 @@ import { createSupabaseApi } from './api.js';
 import { createDemoApi } from './demo-api.js';
 import { SPORTS, WORKOUTS, sportById, sportName } from './sports.js';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const ME_COLOR = '#7A66E6';
 const OTHER_COLORS = ['#E0644A', '#2E9C8F', '#C98A2B'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -14,7 +14,7 @@ const api = DEMO ? createDemoApi() : configured ? createSupabaseApi(cfg) : null;
 
 const state = {
   ready: false, user: null, profiles: [], sessions: [], photoUrls: {},
-  tab: 'home', busy: false, loadError: null,
+  tab: 'home', busy: false, loadError: null, feedCount: 40,
 };
 const $app = document.getElementById('app');
 const $sheet = document.getElementById('sheet');
@@ -31,6 +31,10 @@ const dayKey = (d) => { const x = new Date(d); return `${x.getFullYear()}-${pad(
 const fmtTime = (d) => { const x = new Date(d); return `${pad(x.getHours())}:${pad(x.getMinutes())}`; };
 const minutesBetween = (a, b) => Math.round((new Date(b) - new Date(a)) / 60000);
 const minutesOf = (s) => (s.ended_at ? Math.max(0, minutesBetween(s.started_at, s.ended_at)) : 0);
+// Importierte Trainings haben keine Uhrzeit (details.no_clock) und meist keine Dauer.
+// Zeitwerte zeigen wir nur, wenn sie für die Mehrheit der Sessions bekannt sind.
+const timed = (list) => list.filter((s) => minutesOf(s) > 0);
+const timeKnown = (list) => list.length > 0 && timed(list).length * 2 >= list.length;
 const fmtDur = (min) => (min < 60 ? `${min} min` : min >= 600 ? `${Math.round(min / 60)} h` : `${Math.floor(min / 60)} h ${pad(min % 60)} min`);
 const fmtClock = (sec) => `${Math.floor(sec / 3600)}:${pad(Math.floor(sec / 60) % 60)}:${pad(sec % 60)}`;
 const fmtKm = (n) => `${String(Math.round(n * 10) / 10).replace('.', ',')} km`;
@@ -75,7 +79,7 @@ const activeOf = (id) => state.sessions.find((s) => s.user_id === id && !s.ended
 function recentSports(userId) {
   const out = [];
   for (const s of state.sessions) {
-    if (s.user_id !== userId || !s.ended_at || !s.sport || out.includes(s.sport)) continue;
+    if (s.user_id !== userId || !s.ended_at || !SPORTS.some((x) => x.id === s.sport) || out.includes(s.sport)) continue;
     out.push(s.sport);
     if (out.length === 5) break;
   }
@@ -276,7 +280,7 @@ function yearCard(uid) {
   }).join('');
   return `<section class="card year">
     <div class="year-top"><h2>${y}</h2><div class="year-total"><b>${Object.keys(perDay).length}</b> Tage aktiv</div></div>
-    <div class="stats-line">${stat(total, 'Sessions')}${stat(hoursOf(mins), 'Std.')}${km ? stat(Math.round(km), 'km') : ''}${stat(streak([uid]), 'Wo. Serie')}</div>
+    <div class="stats-line">${stat(total, 'Sessions')}${timeKnown(done) ? stat(hoursOf(mins), 'Std.') : ''}${km ? stat(Math.round(km), 'km') : ''}${stat(streak([uid]), 'Wo. Serie')}</div>
     <div class="yr-grid">${rows}</div>
   </section>`;
 }
@@ -285,7 +289,8 @@ function yearCard(uid) {
 function feedView() {
   const uid = state.user.id;
   const live = state.sessions.filter((s) => !s.ended_at);
-  const done = state.sessions.filter((s) => s.ended_at).slice(0, 150);
+  const ended = state.sessions.filter((s) => s.ended_at);
+  const done = ended.slice(0, state.feedCount);
   let html = '<div class="feed-top"><h1 class="page-title">Feed</h1><button class="btn ghost sm" data-action="manual">Nachtragen</button></div>';
   html += live.map((s) => `<div class="live-pill" style="--c:${colorOf(s.user_id)}"><span class="avatar sm">${esc(nameOf(s.user_id).slice(0, 1))}</span>${esc(nameOf(s.user_id))} trainiert seit ${fmtTime(s.started_at)} Uhr<span class="pulse"></span></div>`).join('');
   if (!done.length) return `${html}<div class="empty">Noch keine Sessions.</div>`;
@@ -298,24 +303,26 @@ function feedView() {
     const sp = sportById(s.sport);
     const mins = minutesOf(s);
     const km = Number(d.distance_km) || 0;
-    const metrics = [stat(mins >= 60 ? `${Math.floor(mins / 60)}:${pad(mins % 60)}` : mins, mins >= 60 ? 'h' : 'min')];
+    const metrics = mins || !d.no_clock ? [stat(mins >= 60 ? `${Math.floor(mins / 60)}:${pad(mins % 60)}` : mins, mins >= 60 ? 'h' : 'min')] : [];
     if (km) metrics.push(stat(dec1(km), 'km'));
-    if (km && sp.pace) { const p = mins / km; metrics.push(stat(`${Math.floor(p)}:${pad(Math.round((p % 1) * 60))}`, '/km')); }
-    if (km && sp.speed) metrics.push(stat(dec1(km / (mins / 60)), 'km/h'));
+    if (km && mins && sp.pace) { const p = mins / km; metrics.push(stat(`${Math.floor(p)}:${pad(Math.round((p % 1) * 60))}`, '/km')); }
+    if (km && mins && sp.speed) metrics.push(stat(dec1(km / (mins / 60)), 'km/h'));
     const tags = [d.variant, ...(d.workout || [])].filter(Boolean);
+    const body = [
+      metrics.length ? `<div class="stats-line">${metrics.join('')}</div>` : '',
+      tags.length ? `<div class="tags">${tags.map((t) => `<span>${esc(t)}</span>`).join('')}</div>` : '',
+      s.note ? `<p class="post-note">${esc(s.note)}</p>` : '',
+      s.user_id === uid ? `<button class="link quiet" data-action="delete" data-id="${s.id}">Löschen</button>` : '',
+    ].join('');
     html += `<article class="post" style="--c:${colorOf(s.user_id)}">
       <header><span class="avatar">${esc(nameOf(s.user_id).slice(0, 1))}</span>
         <div class="post-who"><b>${esc(nameOf(s.user_id))}</b><span>${esc(sportName(s.sport))}${s.details?.with?.length ? ` mit ${esc(joinNames(s.details.with))}` : ''}</span></div>
-        <time>${fmtTime(s.started_at)}</time></header>
+        ${d.no_clock ? '' : `<time>${fmtTime(s.started_at)}</time>`}</header>
       ${url ? `<img class="post-photo" src="${esc(url)}" alt="Foto zur Session" loading="lazy" data-action="photo" data-url="${esc(url)}">` : s.photo_path ? '<div class="post-photo"></div>' : ''}
-      <div class="post-body">
-        <div class="stats-line">${metrics.join('')}</div>
-        ${tags.length ? `<div class="tags">${tags.map((t) => `<span>${esc(t)}</span>`).join('')}</div>` : ''}
-        ${s.note ? `<p class="post-note">${esc(s.note)}</p>` : ''}
-        ${s.user_id === uid ? `<button class="link quiet" data-action="delete" data-id="${s.id}">Löschen</button>` : ''}
-      </div>
+      ${body ? `<div class="post-body">${body}</div>` : ''}
     </article>`;
   }
+  if (ended.length > done.length) html += '<button class="btn ghost block" data-action="feed-more">Ältere anzeigen</button>';
   return html;
 }
 
@@ -368,9 +375,10 @@ function statsView() {
       label: 'JFMAMJJASOND'[m], cur: y === now.getFullYear() && m === now.getMonth(), future: new Date(y, m, 1) > now,
     }));
   } else {
-    unit = 'min';
+    const byTime = !mine.length || timeKnown(mine);
+    unit = byTime ? 'min' : 'Mal';
     const perDay = {};
-    for (const s of mine) perDay[dayKey(s.started_at)] = (perDay[dayKey(s.started_at)] || 0) + minutesOf(s);
+    for (const s of mine) perDay[dayKey(s.started_at)] = (perDay[dayKey(s.started_at)] || 0) + (byTime ? minutesOf(s) : 1);
     for (let d = new Date(from); d < to; d = addDays(d, 1)) {
       const dn = d.getDate();
       bars.push({
@@ -381,7 +389,7 @@ function statsView() {
     }
   }
   const raw = Math.max(1, ...bars.map((b) => b.v));
-  const step = unit === 'min' ? (raw > 120 ? 60 : 30) : (raw > 10 ? 10 : 5);
+  const step = unit === 'min' ? (raw > 120 ? 60 : 30) : unit === 'Mal' ? 2 : (raw > 10 ? 10 : 5);
   const top = Math.ceil(raw / step) * step;
   const chart = `<div class="chart chart-${range}">
     <div class="plot" style="--n:${bars.length}">
@@ -394,16 +402,17 @@ function statsView() {
   const row = (label, value) => `<div class="row"><span>${label}</span><b>${value}</b></div>`;
   const summary = [
     row('Sessions', count),
-    row('Trainingszeit', fmtDur(mins)),
+    timeKnown(mine) ? row('Trainingszeit', fmtDur(mins)) : '',
     km ? row('Distanz', fmtKm(km)) : '',
-    row('Ø pro Session', mine.length ? fmtDur(Math.round(mins / mine.length)) : '–'),
+    timeKnown(mine) ? row('Ø pro Session', fmtDur(Math.round(mins / timed(mine).length))) : '',
   ].join('');
 
   // Sportarten als Tabelle
+  const showTime = timeKnown(mine);
   const bySport = {};
   for (const s of mine) { const x = (bySport[s.sport] ||= { n: 0, mins: 0 }); x.n++; x.mins += minutesOf(s); }
-  const sportRows = Object.entries(bySport).sort((a, b) => b[1].mins - a[1].mins).map(([id, x]) => `<div class="trow">
-      <span class="tname"><i>${sportById(id).emoji}</i>${esc(sportById(id).label)}</span><span>${x.n}</span><span>${hoursOf(x.mins)} h</span></div>`).join('');
+  const sportRows = Object.entries(bySport).sort((a, b) => (showTime ? b[1].mins - a[1].mins : 0) || b[1].n - a[1].n).map(([id, x]) => `<div class="trow">
+      <span class="tname"><i>${sportById(id).emoji}</i>${esc(sportById(id).label)}</span><span>${x.n}</span>${showTime ? `<span>${hoursOf(x.mins)} h</span>` : ''}</div>`).join('');
 
   // Rekorde über alle geladenen Sessions
   const all = state.sessions.filter((s) => s.user_id === uid && s.ended_at);
@@ -435,8 +444,8 @@ function statsView() {
       ${chart}
     </section>
     <section class="card list">${summary}</section>
-    ${sportRows ? `<h3 class="section">Sportarten</h3><section class="card list">
-      <div class="trow thead"><span></span><span>Sessions</span><span>Zeit</span></div>${sportRows}</section>` : ''}
+    ${sportRows ? `<h3 class="section">Sportarten</h3><section class="card list ${showTime ? '' : 'no-time'}">
+      <div class="trow thead"><span></span><span>Sessions</span>${showTime ? '<span>Zeit</span>' : ''}</div>${sportRows}</section>` : ''}
     <h3 class="section">Rekorde</h3>
     <section class="card list">${records}</section>`;
 }
@@ -770,15 +779,20 @@ async function refresh() {
     state.sessions = sessions;
     state.loadError = null;
     render();
-    const missing = [...new Set(sessions.slice(0, 120).map((s) => s.photo_path).filter((p) => p && !state.photoUrls[p]))];
-    if (missing.length) {
-      Object.assign(state.photoUrls, await api.photoUrls(missing));
-      if (state.tab === 'feed') render();
-    }
+    await loadPhotos();
   } catch (e) {
     state.loadError = errMsg(e);
     render();
   }
+}
+
+// Foto-Links nur für die Sessions holen, die der Feed gerade zeigt
+async function loadPhotos() {
+  const shown = state.sessions.filter((s) => s.ended_at).slice(0, state.feedCount);
+  const missing = [...new Set(shown.map((s) => s.photo_path).filter((p) => p && !state.photoUrls[p]))];
+  if (!missing.length) return;
+  Object.assign(state.photoUrls, await api.photoUrls(missing));
+  if (state.tab === 'feed') render();
 }
 
 async function run(fn, okMsg) {
@@ -816,6 +830,7 @@ async function onAction(el) {
     await run(async () => { await api.startSession(state.user.id); state.tab = 'home'; await refresh(); window.scrollTo(0, 0); }, 'Timer läuft. Gutes Training!');
     return;
   }
+  if (a === 'feed-more') { state.feedCount += 40; render(); await run(loadPhotos); return; }
   if (a === 'finish') { sessionSheet('finish'); return; }
   if (a === 'manual') { sessionSheet('manual'); return; }
   if (a === 'close-sheet') { closeSheet(); return; }

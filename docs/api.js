@@ -59,11 +59,17 @@ export function createSupabaseApi(cfg) {
     },
 
     async listSessions(sinceISO) {
-      return check(await sb.from('sessions')
-        .select('id, user_id, started_at, ended_at, note, photo_path, sport, details')
-        .or(`started_at.gte."${sinceISO}",ended_at.is.null`)
-        .order('started_at', { ascending: false })
-        .limit(20000));
+      // Supabase liefert höchstens 1000 Zeilen pro Abfrage, daher seitenweise laden
+      const all = [];
+      for (;;) {
+        const page = check(await sb.from('sessions')
+          .select('id, user_id, started_at, ended_at, note, photo_path, sport, details')
+          .or(`started_at.gte."${sinceISO}",ended_at.is.null`)
+          .order('started_at', { ascending: false }).order('id')
+          .range(all.length, all.length + 999));
+        all.push(...page);
+        if (page.length < 1000) return all;
+      }
     },
     async startSession(userId) {
       return check(await sb.from('sessions').insert({ user_id: userId }).select().single());

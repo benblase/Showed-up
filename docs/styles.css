@@ -195,6 +195,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .row small { font-size: 0.8rem; color: var(--muted); font-weight: 500; margin-top: 1px; }
 .row b { font-family: var(--round); font-weight: 800; font-size: 1.1rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .trow { display: grid; grid-template-columns: minmax(0, 1fr) 64px 64px; align-items: center; gap: 8px; padding: 11px 0; }
+.no-time .trow { grid-template-columns: minmax(0, 1fr) 64px; }
 .trow > span:not(.tname) { text-align: right; font-family: var(--round); font-weight: 800; font-variant-numeric: tabular-nums; }
 .tname { display: flex; align-items: center; gap: 10px; font-weight: 600; }
 .tname i { font-style: normal; width: 32px; height: 32px; border-radius: 10px; background: var(--surface-2); display: grid; place-items: center; font-size: 1.05rem; flex: none; }
