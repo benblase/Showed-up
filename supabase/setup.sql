@@ -60,6 +60,19 @@ revoke all on function public.claim_finish(text, uuid) from public, anon, authen
 grant execute on function public.claim_lookup(text) to service_role;
 grant execute on function public.claim_finish(text, uuid) to service_role;
 
+-- Registrieren können sich nur freigegebene E-Mails
+create or replace function private.only_members_sign_up() returns trigger
+language plpgsql security definer set search_path = '' as
+$$ begin
+  if not exists (select 1 from private.members where email = lower(new.email)) then
+    raise exception 'signup not allowed' using errcode = '42501';
+  end if;
+  return new;
+end $$;
+revoke all on function private.only_members_sign_up() from public, anon, authenticated;
+create trigger only_members_sign_up before insert on auth.users
+  for each row execute function private.only_members_sign_up();
+
 -- 4) Zugriffsregeln: Mitglieder sehen alles, ändern nur Eigenes
 alter table public.profiles enable row level security;
 alter table public.sessions enable row level security;
