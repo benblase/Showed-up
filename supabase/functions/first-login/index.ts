@@ -24,16 +24,15 @@ Deno.serve(async (req) => {
     if (error) throw error;
     const member = data?.[0];
     if (!member || member.claimed) return reply({ claimed: false });
-    let uid = member.existing_user as string | null;
-    if (uid) {
-      const r = await admin.auth.admin.updateUserById(uid, { password, email_confirm: true });
+    // Hat sich jemand anderes vorher mit dieser E-Mail registriert, wird dieses Konto ersetzt.
+    // So bleiben alte Anmeldungen davon wirkungslos.
+    if (member.existing_user) {
+      const r = await admin.auth.admin.deleteUser(member.existing_user);
       if (r.error) throw r.error;
-    } else {
-      const r = await admin.auth.admin.createUser({ email, password, email_confirm: true });
-      if (r.error) throw r.error;
-      uid = r.data.user.id;
     }
-    const fin = await admin.rpc('claim_finish', { p_email: email, p_user: uid });
+    const created = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+    if (created.error) throw created.error;
+    const fin = await admin.rpc('claim_finish', { p_email: email, p_user: created.data.user.id });
     if (fin.error) throw fin.error;
     return reply({ claimed: fin.data === true });
   } catch (e) {

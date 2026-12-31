@@ -2,7 +2,7 @@
 
 Trainings-Tracker als Web-App (PWA). Kein Build-Schritt.
 
-- `docs/`: die App. Nur dieser Ordner wird veröffentlicht, über Cloudflare Workers (`wrangler.jsonc`) bei jedem Push auf `main`.
+- `docs/`: die App. GitHub Pages veröffentlicht diesen Ordner bei jedem Push auf `main`.
 - `supabase/setup.sql`: Datenbank, Zugriffsregeln und Fotospeicher.
 - `supabase/functions/first-login/`: legt beim ersten Login das Passwort fest, einmal pro freigegebener E-Mail.
 
