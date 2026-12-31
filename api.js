@@ -15,7 +15,7 @@ export function createSupabaseApi(cfg) {
   async function uploadPhoto(userId, blob) {
     if (!blob) return null;
     const path = `${userId}/${crypto.randomUUID()}.jpg`;
-    check(await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false }));
+    check(await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000', upsert: false }));
     return path;
   }
 
@@ -27,7 +27,21 @@ export function createSupabaseApi(cfg) {
     return id;
   }
 
+  const COLS = 'id, user_id, started_at, ended_at, note, photo_path, sport, details';
   return {
+    // Ohne Netz und ohne Warten: war dieses Gerät zuletzt angemeldet?
+    // Ist die Anmeldung wirklich ungültig, meldet onSignedOut das kurz danach.
+    rememberedUser() {
+      const key = `sb-${new URL(cfg.url).hostname.split('.')[0]}-auth-token`;
+      return localStorage.getItem(key) ? localStorage.getItem(ME) : null;
+    },
+    onSignedOut(fn) {
+      sb.auth.onAuthStateChange((event) => {
+        if (event !== 'SIGNED_OUT') return;
+        localStorage.removeItem(ME);
+        setTimeout(fn, 0);
+      });
+    },
     async currentUser() {
       const { data } = await sb.auth.getSession();
       if (!data.session) return null;
@@ -63,7 +77,7 @@ export function createSupabaseApi(cfg) {
       const all = [];
       for (;;) {
         const page = check(await sb.from('sessions')
-          .select('id, user_id, started_at, ended_at, note, photo_path, sport, details')
+          .select(COLS)
           .or(`started_at.gte."${sinceISO}",ended_at.is.null`)
           .order('started_at', { ascending: false }).order('id')
           .range(all.length, all.length + 999));
@@ -71,20 +85,22 @@ export function createSupabaseApi(cfg) {
         if (page.length < 1000) return all;
       }
     },
-    async startSession(userId) {
-      return check(await sb.from('sessions').insert({ user_id: userId }).select().single());
+    async startSession(userId, sport) {
+      return check(await sb.from('sessions').insert({ user_id: userId, sport }).select(COLS).single());
     },
-    async finishSession(session, { startedAt, endedAt, sport, details, note, photo }) {
+    async updateSession(session, { startedAt, endedAt, sport, details, note, photo }) {
       const photo_path = await uploadPhoto(session.user_id, photo);
       const patch = { started_at: startedAt, ended_at: endedAt, sport, details, note: note || null };
       if (photo_path) patch.photo_path = photo_path;
-      check(await sb.from('sessions').update(patch).eq('id', session.id));
+      const row = check(await sb.from('sessions').update(patch).eq('id', session.id).select(COLS).single());
+      if (photo_path && session.photo_path) await sb.storage.from(BUCKET).remove([session.photo_path]).catch(() => {}); // ersetztes Foto
+      return row;
     },
     async addSession(userId, { startedAt, endedAt, sport, details, note, photo }) {
       const photo_path = await uploadPhoto(userId, photo);
-      check(await sb.from('sessions').insert({
+      return check(await sb.from('sessions').insert({
         user_id: userId, started_at: startedAt, ended_at: endedAt, sport, details, note: note || null, photo_path,
-      }));
+      }).select(COLS).single());
     },
     async deleteSession(session) {
       if (session.photo_path) await sb.storage.from(BUCKET).remove([session.photo_path]);
@@ -92,7 +108,7 @@ export function createSupabaseApi(cfg) {
     },
     async photoUrls(paths) {
       if (!paths.length) return {};
-      const data = check(await sb.storage.from(BUCKET).createSignedUrls(paths, 60 * 60 * 6));
+      const data = check(await sb.storage.from(BUCKET).createSignedUrls(paths, 60 * 60 * 24));
       const out = {};
       for (const row of data) if (row.signedUrl) out[row.path] = row.signedUrl;
       return out;

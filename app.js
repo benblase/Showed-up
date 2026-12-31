@@ -2,7 +2,7 @@ import { createSupabaseApi } from './api.js';
 import { createDemoApi } from './demo-api.js';
 import { SPORTS, WORKOUTS, sportById, sportName } from './sports.js';
 
-const VERSION = '1.1.0';
+const VERSION = '1.3.0';
 const ME_COLOR = '#7A66E6';
 const OTHER_COLORS = ['#E0644A', '#2E9C8F', '#C98A2B'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -13,7 +13,7 @@ const configured = Boolean(cfg.url && cfg.anonKey && !cfg.url.startsWith('DEINE'
 const api = DEMO ? createDemoApi() : configured ? createSupabaseApi(cfg) : null;
 
 const state = {
-  ready: false, user: null, profiles: [], sessions: [], photoUrls: {},
+  ready: false, user: null, profiles: [], sessions: [], photoUrls: {}, photoUrlsAt: 0, rev: 0,
   tab: 'home', busy: false, loadError: null, feedCount: 40,
 };
 const $app = document.getElementById('app');
@@ -61,11 +61,19 @@ function errMsg(e) {
   const m = e?.message || String(e);
   if (/one_active_session|duplicate key/i.test(m)) return 'Es läuft bereits eine Session.';
   if (/column .*(sport|details)|schema cache/i.test(m)) return 'Datenbank veraltet: supabase/setup.sql bitte prüfen.';
+  if (/permission denied|JWT/i.test(m)) return 'Die Anmeldung konnte nicht erneuert werden. Bitte später erneut versuchen.';
   if (/fetch|NetworkError|Load failed/i.test(m)) return 'Keine Verbindung. Bitte später erneut versuchen.';
   return m;
 }
 
 // ---------- Auswertungen ----------
+// Zeitpunkt und Kalendertag je Session nur einmal berechnen (die Statistik läuft oft über alle Sessions)
+const timeCache = new WeakMap();
+function whenOf(s) {
+  let w = timeCache.get(s);
+  if (!w || w.iso !== s.started_at) { w = { iso: s.started_at, t: Date.parse(s.started_at), day: dayKey(s.started_at) }; timeCache.set(s, w); }
+  return w;
+}
 const me = () => state.profiles.find((p) => p.id === state.user?.id);
 function colorOf(id) {
   if (id === state.user?.id) return ME_COLOR;
@@ -89,8 +97,8 @@ function daysShowed(userId, from, to) {
   const set = new Set();
   for (const s of state.sessions) {
     if (s.user_id !== userId) continue;
-    const t = new Date(s.started_at);
-    if (t >= from && t < to) set.add(dayKey(t));
+    const { t, day } = whenOf(s);
+    if (t >= from && t < to) set.add(day);
   }
   return set;
 }
@@ -99,7 +107,7 @@ function sessionsIn(userId, from, to) {
   let n = 0;
   for (const s of state.sessions) {
     if (s.user_id !== userId) continue;
-    const t = new Date(s.started_at);
+    const { t } = whenOf(s);
     if (t >= from && t < to) n++;
   }
   return n;
@@ -108,8 +116,8 @@ function sessionsPerDay(userId, from, to) {
   const m = {};
   for (const s of state.sessions) {
     if (s.user_id !== userId) continue;
-    const t = new Date(s.started_at);
-    if (t >= from && t < to) m[dayKey(t)] = (m[dayKey(t)] || 0) + 1;
+    const { t, day } = whenOf(s);
+    if (t >= from && t < to) m[day] = (m[day] || 0) + 1;
   }
   return m;
 }
@@ -157,30 +165,48 @@ const ICON = {
   image: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
   play: '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></svg>',
+  more: '<svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>',
+  down: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
+  prev: '<svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg>',
+  next: '<svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
   stop: '<svg viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/></svg>',
 };
 
 // ---------- Ansichten ----------
+// Das Gerüst (Scrollbereich und untere Leiste) bleibt stehen, neu gezeichnet wird nur, was sich geändert hat.
+const drawn = new WeakMap();
+function draw(el, html) {
+  if (drawn.get(el) === html) return;
+  drawn.set(el, html);
+  el.innerHTML = html;
+}
+function drawPlain(html) {
+  if (document.getElementById('view') || drawn.get($app) !== html) { drawn.set($app, html); $app.innerHTML = html; }
+}
+const scrollTop = () => { const el = document.getElementById('scroll'); if (el) el.scrollTop = 0; };
 function render() {
-  if (!api) { $app.innerHTML = setupView(); return; }
-  if (!state.ready) { $app.innerHTML = '<div class="center muted">Lädt …</div>'; return; }
-  if (!state.user) { $app.innerHTML = loginView(); return; }
+  if (!api) { drawPlain(setupView()); return; }
+  if (!state.ready) { drawPlain('<div class="center"><div class="logo-big">Showed Up</div></div>'); return; }
+  if (!state.user) { drawPlain(loginView()); return; }
+  if (!document.getElementById('view')) {
+    drawn.delete($app);
+    $app.innerHTML = '<div class="scroll" id="scroll"><div id="view"></div></div><nav class="tabbar" id="tabbar"></nav>';
+  }
   const views = { home: homeView, feed: feedView, stats: statsView, profile: profileView };
   const active = activeOf(state.user.id);
   const tab = (id, label, icon) => `<button class="${state.tab === id ? 'on' : ''}" data-action="tab" data-tab="${id}">${icon}<span>${label}</span></button>`;
-  $app.innerHTML = `
+  draw(document.getElementById('view'), `
     ${api.demo ? '<div class="demo-banner">Demo mit Beispieldaten, gespeichert nur auf diesem Gerät</div>' : ''}
     <header class="top">
       <div class="wordmark">Showed Up</div>
       <button class="icon-btn" data-action="refresh" aria-label="Aktualisieren">${ICON.refresh}</button>
     </header>
-    <main class="content">${state.loadError ? `<div class="card error-card">${esc(state.loadError)}</div>` : ''}${views[state.tab]()}</main>
-    <nav class="tabbar">
+    <main class="content">${state.loadError ? `<div class="card error-card">${esc(state.loadError)}</div>` : ''}${views[state.tab]()}</main>`);
+  draw(document.getElementById('tabbar'), `
       ${tab('home', 'Heute', ICON.home)}${tab('feed', 'Feed', ICON.feed)}
       <button class="tab-start ${active ? 'live' : ''}" data-action="${active ? 'finish' : 'start'}" aria-label="${active ? 'Session beenden' : 'Session starten'}">
         <span class="fab">${active ? ICON.stop : ICON.play}</span><span>${active ? 'Beenden' : 'Start'}</span></button>
-      ${tab('stats', 'Statistik', ICON.chart)}${tab('profile', 'Profil', ICON.user)}
-    </nav>`;
+      ${tab('stats', 'Statistik', ICON.chart)}${tab('profile', 'Profil', ICON.user)}`);
   tick();
 }
 
@@ -234,7 +260,7 @@ function homeView() {
     ? `<button class="core live" data-action="finish" aria-label="Session beenden"><span class="core-timer" id="timer" data-start="${active.started_at}">0:00:00</span><span class="core-sub">Beenden</span></button>`
     : `<button class="core" data-action="start" aria-label="Check-in"><span class="core-label">Check-in</span></button>`;
   const caption = active
-    ? `Im Training seit ${fmtTime(active.started_at)} Uhr`
+    ? `${esc(sportName(active.sport))} seit ${fmtTime(active.started_at)} Uhr`
     : `<b>${n}</b> von ${goal} Tagen aktiv`;
 
   const week = WD.map((w, i) => {
@@ -263,7 +289,7 @@ function yearCard(uid) {
   const y = now.getFullYear();
   const y0 = new Date(y, 0, 1);
   const y1 = new Date(y + 1, 0, 1);
-  const done = state.sessions.filter((s) => s.user_id === uid && s.ended_at && new Date(s.started_at) >= y0 && new Date(s.started_at) < y1);
+  const done = state.sessions.filter((s) => s.user_id === uid && s.ended_at && whenOf(s).t >= y0 && whenOf(s).t < y1);
   const perDay = sessionsPerDay(uid, y0, y1);
   const total = Object.values(perDay).reduce((a, b) => a + b, 0);
   const mins = done.reduce((a, s) => a + minutesOf(s), 0);
@@ -296,7 +322,7 @@ function feedView() {
   if (!done.length) return `${html}<div class="empty">Noch keine Sessions.</div>`;
   let lastDay = '';
   for (const s of done) {
-    const k = dayKey(s.started_at);
+    const k = whenOf(s).day;
     if (k !== lastDay) { html += `<h3 class="day-head">${dayLabel(k)}</h3>`; lastDay = k; }
     const url = s.photo_path && state.photoUrls[s.photo_path];
     const d = s.details || {};
@@ -312,12 +338,12 @@ function feedView() {
       metrics.length ? `<div class="stats-line">${metrics.join('')}</div>` : '',
       tags.length ? `<div class="tags">${tags.map((t) => `<span>${esc(t)}</span>`).join('')}</div>` : '',
       s.note ? `<p class="post-note">${esc(s.note)}</p>` : '',
-      s.user_id === uid ? `<button class="link quiet" data-action="delete" data-id="${s.id}">Löschen</button>` : '',
     ].join('');
     html += `<article class="post" style="--c:${colorOf(s.user_id)}">
       <header><span class="avatar">${esc(nameOf(s.user_id).slice(0, 1))}</span>
         <div class="post-who"><b>${esc(nameOf(s.user_id))}</b><span>${esc(sportName(s.sport))}${s.details?.with?.length ? ` mit ${esc(joinNames(s.details.with))}` : ''}</span></div>
-        ${d.no_clock ? '' : `<time>${fmtTime(s.started_at)}</time>`}</header>
+        ${d.no_clock ? '' : `<time>${fmtTime(s.started_at)}</time>`}
+        ${s.user_id === uid ? `<button class="more-btn" data-action="post-menu" data-id="${s.id}" aria-label="Bearbeiten oder löschen">${ICON.more}</button>` : ''}</header>
       ${url ? `<img class="post-photo" src="${esc(url)}" alt="Foto zur Session" loading="lazy" data-action="photo" data-url="${esc(url)}">` : s.photo_path ? '<div class="post-photo"></div>' : ''}
       ${body ? `<div class="post-body">${body}</div>` : ''}
     </article>`;
@@ -326,28 +352,34 @@ function feedView() {
   return html;
 }
 
-// Statistik: nur die eigene Leistung. Zeitraum oben = Einheit der Balken.
-function statsView() {
+// Statistik: nur die eigene Leistung. Zeitraum oben = Einheit der Balken, gewechselt wird per Wischen.
+function periodOf(range, anchor) {
+  const y = anchor.getFullYear();
+  if (range === 'week') {
+    const from = startOfWeek(anchor);
+    const isoYear = addDays(from, 3).getFullYear();
+    return { from, to: addDays(from, 7), prevFrom: addDays(from, -7), title: `KW ${isoWeek(from)}${isoYear !== new Date().getFullYear() ? ` ${isoYear}` : ''}`, prevName: 'Vorwoche' };
+  }
+  if (range === 'month') {
+    const m = anchor.getMonth();
+    return { from: new Date(y, m, 1), to: new Date(y, m + 1, 1), prevFrom: new Date(y, m - 1, 1), title: anchor.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' }), prevName: 'Vormonat' };
+  }
+  return { from: new Date(y, 0, 1), to: new Date(y + 1, 0, 1), prevFrom: new Date(y - 1, 0, 1), title: String(y), prevName: 'Vorjahr' };
+}
+// Nachbarzeitraum (-1 davor, 1 danach) oder null, wenn es dort nichts gibt
+function neighbour(dir) {
+  const range = state.statsRange || 'month';
+  const p = periodOf(range, state.statsAnchor || new Date());
+  if (dir > 0) return p.to <= new Date() ? p.to : null;
+  const uid = state.user.id;
+  return state.sessions.some((s) => s.user_id === uid && whenOf(s).t < p.from) ? p.prevFrom : null;
+}
+function statsPage(range, anchor) {
   const uid = state.user.id;
   const now = new Date();
-  const range = state.statsRange || 'month';
-  const anchor = state.statsAnchor || now; // gewählter Zeitraum
   const y = anchor.getFullYear();
-  let from, to, prevFrom, prevTo, title, prevName;
-  if (range === 'week') {
-    from = startOfWeek(anchor); to = addDays(from, 7); prevFrom = addDays(from, -7); prevTo = from;
-    const isoYear = addDays(from, 3).getFullYear();
-    title = `KW ${isoWeek(from)}${isoYear !== now.getFullYear() ? ` ${isoYear}` : ''}`; prevName = 'Vorwoche';
-  } else if (range === 'month') {
-    from = new Date(y, anchor.getMonth(), 1); to = new Date(y, anchor.getMonth() + 1, 1);
-    prevFrom = new Date(y, anchor.getMonth() - 1, 1); prevTo = from;
-    title = anchor.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' }); prevName = 'Vormonat';
-  } else {
-    from = new Date(y, 0, 1); to = new Date(y + 1, 0, 1);
-    prevFrom = new Date(y - 1, 0, 1); prevTo = from;
-    title = String(y); prevName = 'Vorjahr';
-  }
-  const inRange = (s, a, b) => s.user_id === uid && s.ended_at && new Date(s.started_at) >= a && new Date(s.started_at) < b;
+  const { from, to, prevFrom, title, prevName } = periodOf(range, anchor);
+  const inRange = (s, a, b) => s.user_id === uid && s.ended_at && whenOf(s).t >= a && whenOf(s).t < b;
   const mine = state.sessions.filter((s) => inRange(s, from, to));
   const days = daysShowed(uid, from, to).size;
   const count = sessionsIn(uid, from, to);
@@ -356,7 +388,7 @@ function statsView() {
 
   // Vergleich mit dem vorherigen Zeitraum (bis zum gleichen Zeitpunkt)
   let delta = '';
-  const hasEarlier = state.sessions.some((s) => s.user_id === uid && new Date(s.started_at) < from);
+  const hasEarlier = state.sessions.some((s) => s.user_id === uid && whenOf(s).t < from);
   if (prevFrom && hasEarlier) {
     const elapsed = Math.min(now, to) - from; // laufender Zeitraum: bis heute vergleichen
     const prevDays = daysShowed(uid, prevFrom, new Date(prevFrom.getTime() + elapsed)).size;
@@ -378,7 +410,7 @@ function statsView() {
     const byTime = !mine.length || timeKnown(mine);
     unit = byTime ? 'min' : 'Mal';
     const perDay = {};
-    for (const s of mine) perDay[dayKey(s.started_at)] = (perDay[dayKey(s.started_at)] || 0) + (byTime ? minutesOf(s) : 1);
+    for (const s of mine) perDay[whenOf(s).day] = (perDay[whenOf(s).day] || 0) + (byTime ? minutesOf(s) : 1);
     for (let d = new Date(from); d < to; d = addDays(d, 1)) {
       const dn = d.getDate();
       bars.push({
@@ -414,6 +446,25 @@ function statsView() {
   const sportRows = Object.entries(bySport).sort((a, b) => (showTime ? b[1].mins - a[1].mins : 0) || b[1].n - a[1].n).map(([id, x]) => `<div class="trow">
       <span class="tname"><i>${sportById(id).emoji}</i>${esc(sportById(id).label)}</span><span>${x.n}</span>${showTime ? `<span>${hoursOf(x.mins)} h</span>` : ''}</div>`).join('');
 
+  return `<section class="card">
+      <div class="period">
+        <button data-action="shift" data-d="-1" aria-label="Zeitraum davor">${ICON.prev}</button>
+        <h2>${esc(title)}</h2>
+        <button data-action="shift" data-d="1" aria-label="Zeitraum danach" ${to > now ? 'disabled' : ''}>${ICON.next}</button>
+      </div>
+      <div class="kpi-label">Aktive Tage</div>
+      <div class="kpi-main"><b>${days}</b>${delta}</div>
+      ${chart}
+    </section>
+    <section class="card list">${summary}</section>
+    ${sportRows ? `<h3 class="section">Sportarten</h3><section class="card list ${showTime ? '' : 'no-time'}">
+      <div class="trow thead"><span></span><span>Sessions</span>${showTime ? '<span>Zeit</span>' : ''}</div>${sportRows}</section>` : ''}`;
+}
+
+function statsView() {
+  const uid = state.user.id;
+  const now = new Date();
+  const range = state.statsRange || 'month';
   // Rekorde über alle geladenen Sessions
   const all = state.sessions.filter((s) => s.user_id === uid && s.ended_at);
   const longest = all.reduce((a, s) => (minutesOf(s) > (a ? minutesOf(a) : 0) ? s : a), null);
@@ -437,53 +488,66 @@ function statsView() {
     <div class="seg seg3" role="tablist">
       ${[['week', 'Woche'], ['month', 'Monat'], ['year', 'Jahr']].map(([k, l]) => `<button class="${range === k ? 'on' : ''}" data-action="range" data-range="${k}">${l}</button>`).join('')}
     </div>
-    <section class="card">
-      <div class="kpi-label">Aktive Tage</div>
-      <div class="kpi-main"><b>${days}</b>${delta}</div>
-      <button class="period-chip" data-action="period">${esc(title)}<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
-      ${chart}
-    </section>
-    <section class="card list">${summary}</section>
-    ${sportRows ? `<h3 class="section">Sportarten</h3><section class="card list ${showTime ? '' : 'no-time'}">
-      <div class="trow thead"><span></span><span>Sessions</span>${showTime ? '<span>Zeit</span>' : ''}</div>${sportRows}</section>` : ''}
+    <div class="pager" id="pager">
+      <div class="page">${statsPage(range, state.statsAnchor || now)}</div>
+    </div>
     <h3 class="section">Rekorde</h3>
     <section class="card list">${records}</section>`;
 }
 
-// Zeitraum wählen: Monat + Jahr, nur Jahr oder Kalenderwoche
-let periodPick = null;
-function periodSheet() {
-  const uid = state.user.id;
-  const now = new Date();
-  const range = state.statsRange || 'month';
-  const a = state.statsAnchor || now;
-  const mineDates = state.sessions.filter((s) => s.user_id === uid).map((s) => new Date(s.started_at));
-  const firstYear = Math.min(now.getFullYear(), ...mineDates.map((d) => d.getFullYear()));
-  const years = nums(now.getFullYear() - firstYear + 1, (i) => firstYear + i);
-  let cols, pick;
-  if (range === 'month') {
-    const names = nums(12, (m) => new Date(2026, m, 1).toLocaleDateString('de-DE', { month: 'long' }));
-    cols = [['day', names, a.getMonth()], ['unit', years.map(String), years.indexOf(a.getFullYear())]];
-    pick = ([m, yi]) => new Date(years[yi], m, 1);
-  } else if (range === 'year') {
-    cols = [['mid', years.map(String), years.indexOf(a.getFullYear())]];
-    pick = ([yi]) => new Date(years[yi], 0, 1);
-  } else {
-    const weeks = [];
-    for (let w = startOfWeek(new Date(firstYear, 0, 1)); w <= now; w = addDays(w, 7)) weeks.push(w);
-    const label = (w) => `KW ${isoWeek(w)}, ${w.toLocaleDateString('de-DE', { day: 'numeric', month: 'short', year: 'numeric' })}`;
-    cols = [['mid', weeks.map(label), Math.max(0, weeks.findIndex((w) => dayKey(w) === dayKey(startOfWeek(a))))]];
-    pick = ([wi]) => weeks[wi];
-  }
-  periodPick = pick(cols.map((c) => c[2]));
-  openSheet(`<div class="sheet-bar">
-      <button type="button" class="link" data-action="close-sheet">Abbrechen</button>
-      <h2>Zeitraum</h2>
-      <button type="button" class="link done" data-action="period-done">Fertig</button>
-    </div>
-    <div class="wheel-panel" id="period-wheel"></div>`);
-  mountWheel(document.getElementById('period-wheel'), cols, (idx) => { periodPick = pick(idx); });
+// Wischen: die Nachbarseiten entstehen erst beim Ziehen und folgen dem Finger
+let swipe = null;
+function swipeStart(e) {
+  const pager = e.target.closest('#pager');
+  if (!pager || swipe || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  swipe = { pager, id: e.pointerId, x: e.clientX, y: e.clientY, at: e.timeStamp, dx: 0, on: false };
 }
+function swipeBegin() {
+  const range = state.statsRange || 'month';
+  for (const dir of [-1, 1]) {
+    const anchor = neighbour(dir);
+    swipe[dir] = anchor;
+    if (anchor) swipe.pager.insertAdjacentHTML('beforeend', `<div class="page side" style="left:${dir * 100}%">${statsPage(range, anchor)}</div>`);
+  }
+  swipe.on = true;
+}
+function swipeMove(e) {
+  if (!swipe || swipe.settling || e.pointerId !== swipe.id) return;
+  if (!swipe.pager.isConnected) { swipe = null; return; }
+  const dx = e.clientX - swipe.x;
+  if (!swipe.on) {
+    if (Math.abs(e.clientY - swipe.y) > 10 && Math.abs(e.clientY - swipe.y) > Math.abs(dx)) { swipe = null; return; }
+    if (Math.abs(dx) < 8) return;
+    swipeBegin();
+    try { swipe.pager.setPointerCapture(e.pointerId); } catch { /* Finger schon weg */ }
+  }
+  swipe.dx = swipe[dx < 0 ? 1 : -1] ? dx : dx / 4; // am Ende gibt es nur leicht nach
+  swipe.pager.style.transform = `translateX(${swipe.dx}px)`;
+}
+function swipeEnd(e) {
+  if (!swipe || swipe.settling || e.pointerId !== swipe.id) return;
+  if (!swipe.on) { swipe = null; return; }
+  const w = swipe.pager.clientWidth;
+  const fast = Math.abs(swipe.dx) > 30 && Math.abs(swipe.dx) / Math.max(1, e.timeStamp - swipe.at) > 0.35;
+  const dir = swipe.dx < 0 ? 1 : -1;
+  settle(e.type === 'pointerup' && swipe[dir] && (fast || Math.abs(swipe.dx) > w * 0.3) ? dir : 0);
+}
+function settle(dir) {
+  const { pager, [dir]: anchor } = swipe;
+  swipe.settling = true;
+  pager.style.transition = 'transform 0.24s cubic-bezier(0.2, 0.8, 0.3, 1)';
+  pager.style.transform = `translateX(${-dir * 100}%)`;
+  setTimeout(() => {
+    swipe = null;
+    pager.style.transition = pager.style.transform = '';
+    pager.querySelectorAll('.side').forEach((p) => p.remove());
+    if (dir && pager.isConnected) { state.statsAnchor = anchor; render(); }
+  }, 250);
+}
+$app.addEventListener('pointerdown', swipeStart);
+$app.addEventListener('pointermove', swipeMove);
+$app.addEventListener('pointerup', swipeEnd);
+$app.addEventListener('pointercancel', swipeEnd);
 
 function profileView() {
   const p = me() || {};
@@ -504,64 +568,87 @@ function profileView() {
 function openSheet(html, cls = '') {
   $sheet.innerHTML = `<div class="backdrop" data-action="close-sheet"></div><div class="sheet-body ${cls}">${html}</div>`;
   $sheet.classList.add('open');
-  document.body.classList.add('locked');
 }
 function closeSheet() {
   $sheet.classList.remove('open');
   $sheet.innerHTML = '';
-  document.body.classList.remove('locked');
   if (form?.previewUrl) URL.revokeObjectURL(form.previewUrl);
   form = null;
 }
 
-function sessionSheet(mode) {
+// Kacheln für die Sportart, zuletzt genutzte zuerst
+function sportGrid(selected) {
+  const recents = recentSports(state.user.id);
+  const list = [...recents.map(sportById), ...SPORTS.filter((s) => !recents.includes(s.id))];
+  return `<div class="sport-grid">${list.map((s) => `<button type="button" class="sport-tile ${s.id === selected ? 'on' : ''}" data-action="sport" data-sport="${s.id}"><i>${s.emoji}</i><span>${esc(s.label)}</span></button>`).join('')}</div>`;
+}
+// Check-in: erst die Sportart, dann läuft der Timer
+function startSheet() {
+  openSheet(`<div class="sheet-bar">
+      <button type="button" class="link" data-action="close-sheet">Abbrechen</button>
+      <h2>Was trainierst du?</h2>
+      <span></span>
+    </div>${sportGrid(null)}`);
+}
+// Kleines Menü an den drei Punkten einer Karte
+function postMenu(btn) {
+  const b = btn.getBoundingClientRect();
+  const below = b.bottom + 120 < window.innerHeight;
+  $sheet.innerHTML = `<div class="backdrop clear" data-action="close-sheet"></div>
+    <div class="menu" role="menu" style="right:${Math.round(window.innerWidth - b.right)}px;${below ? `top:${Math.round(b.bottom)}px` : `bottom:${Math.round(window.innerHeight - b.top)}px`}">
+      <button role="menuitem" data-action="edit" data-id="${btn.dataset.id}">Bearbeiten</button>
+      <button role="menuitem" class="danger" data-action="delete" data-id="${btn.dataset.id}">Löschen</button>
+    </div>`;
+  $sheet.classList.add('open');
+}
+
+// mode: 'finish' (Timer beenden), 'manual' (nachtragen), 'edit' (Eintrag aus dem Feed ändern)
+function sessionSheet(mode, id) {
   const uid = state.user.id;
-  const active = activeOf(uid);
-  if (mode === 'finish' && !active) return;
-  const recents = recentSports(uid);
+  const src = mode === 'finish' ? activeOf(uid) : mode === 'edit' ? state.sessions.find((s) => s.id === id && s.user_id === uid) : null;
+  if (mode !== 'manual' && !src) return;
   const now = new Date();
   now.setSeconds(0, 0);
-  let start, dur;
-  if (mode === 'finish') {
-    start = new Date(active.started_at); start.setSeconds(0, 0);
-    dur = Math.min(24 * 60 - 1, Math.max(1, minutesBetween(start, now)));
-  } else {
-    start = new Date(now);
-    dur = 60;
-  }
+  const start = src ? new Date(src.started_at) : new Date(now);
+  start.setSeconds(0, 0);
+  const dur = mode === 'edit' ? minutesOf(src) : mode === 'finish' ? Math.max(1, minutesBetween(start, now)) : 60;
   const today0 = startOfDay(now);
-  const first = new Date(Math.min(startOfDay(start).getTime(), addDays(today0, -30).getTime()));
+  const first = new Date(Math.min(startOfDay(start), addDays(today0, -30)));
   const days = [];
   for (let d = first; d <= today0; d = addDays(d, 1)) days.push(d);
-  const sport = recents[0] || 'gym';
-  form = { mode, sessionId: active?.id, photo: null, previewUrl: null, sport, workout: [], variant: null, start, dur, km: lastKm(sport), days, with: [], companions: companionsOf(uid) };
-
-  const opt = (s) => `<option value="${s.id}">${esc(sportName(s.id))}</option>`;
-  const options = (recents.length ? `<optgroup label="Zuletzt">${recents.map((id) => opt(sportById(id))).join('')}</optgroup>` : '')
-    + `<optgroup label="Alle Sportarten">${SPORTS.map(opt).join('')}</optgroup>`;
+  const d = mode === 'edit' ? src.details || {} : {};
+  const sport = src ? src.sport : null; // beim Nachtragen zuerst wählen
+  form = {
+    mode, session: src, photo: null, previewUrl: null, sport, workout: [...(d.workout || [])], variant: d.variant || null,
+    start, dur: Math.min(24 * 60 - 1, dur), noClock: Boolean(d.no_clock), days, with: [...(d.with || [])], companions: companionsOf(uid),
+    km: mode === 'edit' ? Number(d.distance_km) || 0 : lastKm(sport),
+  };
+  for (const n of form.with) if (!form.companions.includes(n)) form.companions.push(n);
+  const oldPhoto = mode === 'edit' && src.photo_path && state.photoUrls[src.photo_path];
 
   openSheet(`<form data-form="session" novalidate>
     <div class="sheet-bar">
       <button type="button" class="link" data-action="close-sheet">Abbrechen</button>
-      <h2>${mode === 'finish' ? 'Session beenden' : 'Training nachtragen'}</h2>
+      <h2>${{ finish: 'Session beenden', manual: 'Training nachtragen', edit: 'Training bearbeiten' }[mode]}</h2>
       <span></span>
     </div>
 
+    <div id="sport-pick"></div>
+
+    <div id="form-rest">
     <div class="photo-block" id="photo-block">
-      <div class="photo-empty">
+      <div class="photo-empty" ${oldPhoto ? 'hidden' : ''}>
         <div class="photo-title">Foto</div>
         <div class="photo-btns">
           <label class="btn primary">${ICON.camera}<span>Kamera</span><input type="file" accept="image/*" capture="environment" data-action="pick-photo" hidden></label>
           <label class="btn ghost">${ICON.image}<span>Mediathek</span><input type="file" accept="image/*" data-action="pick-photo" hidden></label>
         </div>
       </div>
-      <div class="photo-filled" hidden>
-        <img class="photo-preview" alt="Ausgewähltes Foto">
+      <div class="photo-filled" ${oldPhoto ? '' : 'hidden'}>
+        <img class="photo-preview" alt="Ausgewähltes Foto" ${oldPhoto ? `src="${esc(oldPhoto)}"` : ''}>
         <label class="photo-change">Anderes Foto<input type="file" accept="image/*" data-action="pick-photo" hidden></label>
       </div>
     </div>
-
-    <label>Sportart<select name="sport" data-action="sport">${options}</select></label>
 
     <div class="times card">${wheelRow('start', 'Start')}${wheelRow('dur', 'Dauer')}<div id="km-slot"></div></div>
 
@@ -570,18 +657,33 @@ function sessionSheet(mode) {
     <div class="field-label">Dabei</div>
     <div class="chips" id="with-chips"></div>
 
-    <label>Notiz<textarea name="note" rows="2" maxlength="280"></textarea></label>
+    <label>Notiz<textarea name="note" rows="2" maxlength="280">${mode === 'edit' ? esc(src.note) : ''}</textarea></label>
 
     <div class="form-error" id="form-error" hidden></div>
     <button class="btn primary block big" id="save-btn">Speichern</button>
     ${mode === 'finish' ? '<button type="button" class="btn ghost block danger" data-action="discard">Session verwerfen</button>' : ''}
+    </div>
   </form>`, 'tall');
 
-  $sheet.querySelector('select[name=sport]').value = form.sport;
-  renderSportFields();
+  renderSportPick(!sport);
+  if (sport) renderSportFields();
   renderWithChips();
   updateWheelLabels();
   updateSaveState();
+}
+// Oben im Formular: gewählte Sportart, antippen öffnet die Kacheln
+function renderSportPick(open) {
+  const sp = form.sport && sportById(form.sport);
+  document.getElementById('sport-pick').innerHTML = (sp
+    ? `<button type="button" class="sport-head ${open ? 'open' : ''}" data-action="toggle-sports"><i>${sp.emoji}</i><b>${esc(sp.label)}</b>${ICON.down}</button>`
+    : '<h3 class="pick-title">Was hast du gemacht?</h3>') + (open ? sportGrid(form.sport) : '');
+  document.getElementById('form-rest').hidden = !sp;
+}
+function pickSport(id) {
+  if (form.sport !== id) { form.sport = id; form.variant = null; form.workout = []; form.km = lastKm(id); }
+  closeWheels();
+  renderSportPick(false);
+  renderSportFields();
 }
 
 // Wer dabei sein kann: die anderen Profile und Personen aus früheren Sessions
@@ -599,7 +701,7 @@ function renderWithChips() {
   const box = document.getElementById('with-chips');
   if (!box) return;
   box.innerHTML = form.companions.map((n) => `<button type="button" class="chip ${form.with.includes(n) ? 'on' : ''}" data-action="chip" data-group="with" data-value="${esc(n)}">${esc(n)}</button>`).join('')
-    + `<span class="chip-add"><input name="with_new" maxlength="30" placeholder="Person hinzufügen" autocomplete="off" enterkeyhint="done"><button type="button" data-action="add-with" aria-label="Hinzufügen">+</button></span>`;
+    + `<span class="chip chip-add" data-v="+ Person"><input name="with_new" size="1" maxlength="30" placeholder="+ Person" aria-label="Person hinzufügen" autocomplete="off" enterkeyhint="done"></span>`;
 }
 function addWith() {
   const input = $sheet.querySelector('input[name=with_new]');
@@ -627,22 +729,28 @@ function dayShort(d) {
 const nums = (n, f = (i) => String(i)) => Array.from({ length: n }, (_, i) => f(i));
 const WHEELS = {
   start: {
-    label: () => `${dayShort(form.start)}, ${fmtTime(form.start)} Uhr`,
+    heads: ['Tag', 'Stunde', 'Minute'],
+    label: () => (form.noClock ? dayShort(form.start) : `${dayShort(form.start)}, ${fmtTime(form.start)} Uhr`),
     cols: () => [
-      ['day', form.days.map(dayShort), Math.max(0, form.days.findIndex((x) => dayKey(x) === dayKey(form.start)))],
-      ['num', nums(24, pad), form.start.getHours()],
-      ['unit', nums(60, pad), form.start.getMinutes()],
+      ['mid', form.days.map(dayShort), Math.max(0, form.days.findIndex((x) => dayKey(x) === dayKey(form.start)))],
+      ['mid', nums(24, pad), form.start.getHours()],
+      ['mid', nums(60, pad), form.start.getMinutes()],
     ],
-    apply: ([d, h, m]) => { const day = form.days[d]; form.start = new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m); },
+    apply: ([d, h, m]) => {
+      if (h !== form.start.getHours() || m !== form.start.getMinutes()) form.noClock = false; // importiertes Training bekommt eine Uhrzeit
+      const day = form.days[d]; form.start = new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m);
+    },
   },
   dur: {
-    label: () => fmtDur(form.dur),
-    cols: () => [['num', nums(24, (i) => `${i} Std.`), Math.floor(form.dur / 60)], ['unit', nums(60, (i) => `${i} Min.`), form.dur % 60]],
+    heads: ['Stunden', 'Minuten'],
+    label: () => (form.dur ? fmtDur(form.dur) : 'keine'),
+    cols: () => [['mid', nums(24), Math.floor(form.dur / 60)], ['mid', nums(60), form.dur % 60]],
     apply: ([h, m]) => { form.dur = h * 60 + m; },
   },
   km: {
+    heads: ['Kilometer'],
     label: () => (form.km > 0 ? fmtKm(form.km) : 'keine'),
-    cols: () => [['num', nums(301), Math.floor(form.km)], ['unit', nums(10, (i) => `,${i} km`), Math.round(form.km * 10) % 10]],
+    cols: () => [['num', nums(301), Math.floor(form.km)], ['unit', nums(10, (i) => `,${i}`), Math.round(form.km * 10) % 10]],
     apply: ([a, b]) => { form.km = Math.round((a + b / 10) * 10) / 10; },
   },
 };
@@ -659,8 +767,8 @@ function closeWheels() {
   $sheet.querySelectorAll('.wheel-panel').forEach((p) => { p.hidden = true; p.innerHTML = ''; p.previousElementSibling.classList.remove('open'); });
 }
 // Baut Scroll-Räder in ein Panel; onSettle bekommt die Indizes aller Spalten
-function mountWheel(panel, cols, onSettle) {
-  panel.innerHTML = `<div class="wheel w${cols.length}"><div class="wheel-band"></div>${cols.map(([cls, items]) =>
+function mountWheel(panel, cols, heads, onSettle) {
+  panel.innerHTML = `<div class="wheel-heads w${heads.length}">${heads.map((h) => `<span>${h}</span>`).join('')}</div><div class="wheel w${cols.length}"><div class="wheel-band"></div>${cols.map(([cls, items]) =>
     `<div class="wheel-col ${cls}">${items.map((t, i) => `<div class="wi" data-action="wheel-pick" data-i="${i}">${esc(t)}</div>`).join('')}</div>`).join('')}</div>`;
   panel.hidden = false;
   const colsEl = [...panel.querySelectorAll('.wheel-col')];
@@ -681,13 +789,14 @@ function toggleWheel(key) {
   closeWheels();
   if (!opening) return;
   panel.previousElementSibling.classList.add('open');
-  mountWheel(panel, WHEELS[key].cols(), (idx) => { if (!form) return; WHEELS[key].apply(idx); updateWheelLabels(); });
+  mountWheel(panel, WHEELS[key].cols(), WHEELS[key].heads, (idx) => { if (!form) return; WHEELS[key].apply(idx); updateWheelLabels(); });
 }
 function markWheel(col) {
   const i = Math.round(col.scrollTop / WHEEL_ITEM);
   if (col.cur === i) return;
+  col.children[col.cur]?.classList.remove('on');
+  col.children[i]?.classList.add('on');
   col.cur = i;
-  col.querySelectorAll('.wi').forEach((el, j) => el.classList.toggle('on', j === i));
 }
 function renderSportFields() {
   const sp = sportById(form.sport);
@@ -712,7 +821,7 @@ function updateSaveState() {
   const btn = document.getElementById('save-btn');
   if (!btn) return;
   btn.disabled = false;
-  btn.textContent = form.photo ? 'Speichern' : 'Ohne Foto speichern';
+  btn.textContent = form.photo || form.mode === 'edit' ? 'Speichern' : 'Ohne Foto speichern';
 }
 function showFormError(msg) {
   const el = document.getElementById('form-error');
@@ -722,13 +831,15 @@ function showFormError(msg) {
 }
 
 async function saveSession(f) {
+  addWith(); // getippter, noch nicht bestätigter Name
   const start = form.start;
   const end = new Date(start.getTime() + form.dur * 60000);
-  if (form.dur < 1) return showFormError('Die Dauer muss mindestens eine Minute sein.');
+  if (form.dur < 1 && !form.noClock) return showFormError('Die Dauer muss mindestens eine Minute sein.');
   if (start - new Date() > 60000) return showFormError('Der Start darf nicht in der Zukunft liegen.');
 
   const sp = sportById(form.sport);
-  const details = {};
+  const { workout, variant, distance_km, with: _with, no_clock, ...details } = form.mode === 'edit' ? form.session.details || {} : {}; // unbekannte Angaben behalten
+  if (form.noClock) details.no_clock = true;
   if (sp.fields.includes('workout') && form.workout.length) details.workout = form.workout;
   if (sp.fields.includes('variant') && form.variant) details.variant = form.variant;
   if (form.with.length) details.with = form.with;
@@ -740,15 +851,10 @@ async function saveSession(f) {
     const photo = form.photo ? await compressPhoto(form.photo) : null; // Foto ist freiwillig
     if (form.photo && !photo) throw new Error('Das Foto konnte nicht verarbeitet werden. Bitte ein anderes wählen.');
     const payload = { startedAt: start.toISOString(), endedAt: end.toISOString(), sport: form.sport, details, note: f.get('note').trim(), photo };
-    if (form.mode === 'finish') {
-      const s = state.sessions.find((x) => x.id === form.sessionId);
-      await api.finishSession(s, payload);
-    } else {
-      await api.addSession(state.user.id, payload);
-    }
-    const msg = form.mode === 'finish' ? 'Session gespeichert.' : 'Training nachgetragen.';
+    const row = form.mode === 'manual' ? await api.addSession(state.user.id, payload) : await api.updateSession(form.session, payload);
+    const msg = { finish: 'Session gespeichert.', manual: 'Training nachgetragen.', edit: 'Änderungen gespeichert.' }[form.mode];
     closeSheet();
-    await refresh();
+    putSession(row);
     toast(msg);
   });
   if (btn.isConnected) updateSaveState();
@@ -771,27 +877,78 @@ async function compressPhoto(file, max = 1280, quality = 0.78) {
 }
 
 // ---------- Daten ----------
-async function refresh() {
+// Letzter Stand auf dem Gerät: die App zeigt ihn sofort und holt Neues im Hintergrund
+const CACHE = 'showedup-cache-v1';
+const URL_TTL = 23 * 3600e3; // Foto-Links gelten 24 Stunden
+function saveCache() {
+  if (api.demo || !state.user) return;
+  const { profiles, sessions, photoUrls, photoUrlsAt } = state;
+  try { localStorage.setItem(CACHE, JSON.stringify({ user: state.user.id, profiles, sessions, photoUrls, photoUrlsAt })); } catch { /* Speicher voll: dann ohne */ }
+}
+function loadCache() {
+  try {
+    const c = JSON.parse(localStorage.getItem(CACHE));
+    if (!c || c.user !== state.user.id || !c.profiles.length) return false;
+    Object.assign(state, { profiles: c.profiles, sessions: c.sessions, photoUrls: c.photoUrls || {}, photoUrlsAt: c.photoUrlsAt || 0 });
+    return true;
+  } catch { return false; }
+}
+function signedOut() {
+  try { localStorage.removeItem(CACHE); } catch { /* egal */ }
+  Object.assign(state, { user: null, profiles: [], sessions: [], photoUrls: {}, photoUrlsAt: 0, tab: 'home', loadError: null, statsAnchor: null });
+  state.rev++;
+  if ($sheet.classList.contains('open')) closeSheet();
+  render();
+}
+// Eigene Änderung sofort übernehmen, ohne alles neu zu laden
+function changed() { state.rev++; saveCache(); render(); loadPhotos().catch(() => {}); }
+function putSession(row) {
+  state.sessions = [row, ...state.sessions.filter((s) => s.id !== row.id)].sort((a, b) => whenOf(b).t - whenOf(a).t);
+  changed();
+}
+function dropSession(id) {
+  state.sessions = state.sessions.filter((s) => s.id !== id);
+  changed();
+}
+
+let refreshing = null;
+function refresh() {
+  refreshing ||= load().finally(() => { refreshing = null; });
+  return refreshing;
+}
+async function load() {
+  const user = state.user;
   try {
     const since = '2000-01-01T00:00:00Z'; // alle Sessions (für Statistik früherer Monate und Jahre)
-    const [profiles, sessions] = await Promise.all([api.getProfiles(), api.listSessions(since)]);
-    state.profiles = profiles;
-    state.sessions = sessions;
-    state.loadError = null;
-    render();
-    await loadPhotos();
+    let rev, profiles, sessions;
+    do { // währenddessen etwas gespeichert? Dann ist die Antwort veraltet
+      rev = state.rev;
+      [profiles, sessions] = await Promise.all([api.getProfiles(), api.listSessions(since)]);
+      if (state.user !== user) return;
+    } while (rev !== state.rev);
+    Object.assign(state, { profiles, sessions, loadError: null });
+    saveCache();
   } catch (e) {
+    if (state.user !== user) return;
     state.loadError = errMsg(e);
-    render();
   }
+  state.ready = true;
+  // Beim Tippen im Profil nicht dazwischenfunken
+  if (!document.activeElement?.closest('[data-form=profile]')) render();
+  loadPhotos().catch(() => {}); // Fotos halten den Start nicht auf
 }
 
 // Foto-Links nur für die Sessions holen, die der Feed gerade zeigt
 async function loadPhotos() {
+  if (Date.now() - state.photoUrlsAt > URL_TTL) { state.photoUrls = {}; state.photoUrlsAt = Date.now(); }
   const shown = state.sessions.filter((s) => s.ended_at).slice(0, state.feedCount);
   const missing = [...new Set(shown.map((s) => s.photo_path).filter((p) => p && !state.photoUrls[p]))];
   if (!missing.length) return;
-  Object.assign(state.photoUrls, await api.photoUrls(missing));
+  const user = state.user;
+  const urls = await api.photoUrls(missing);
+  if (state.user !== user) return;
+  Object.assign(state.photoUrls, urls);
+  saveCache();
   if (state.tab === 'feed') render();
 }
 
@@ -812,29 +969,40 @@ async function run(fn, okMsg) {
 async function onAction(el) {
   const a = el.dataset.action;
   if (a === 'range') { state.statsRange = el.dataset.range; state.statsAnchor = null; render(); return; }
-  if (a === 'period') { periodSheet(); return; }
-  if (a === 'period-done') {
-    const pick = periodPick && periodPick > new Date() ? new Date() : periodPick;
-    if (pick) state.statsAnchor = pick;
-    closeSheet(); render(); return;
+  if (a === 'shift') {
+    const pager = document.getElementById('pager');
+    const dir = Number(el.dataset.d);
+    if (swipe || !pager || !neighbour(dir)) return;
+    swipe = { pager };
+    swipeBegin();
+    pager.getBoundingClientRect(); // Startposition festhalten, damit die Bewegung läuft
+    settle(dir);
+    return;
   }
-  if (a === 'tab') { state.tab = el.dataset.tab; render(); window.scrollTo(0, 0); return; }
-  if (a === 'refresh') { el.classList.add('spin'); await refresh(); return; }
+  if (a === 'tab') { state.tab = el.dataset.tab; render(); scrollTop(); return; }
+  if (a === 'refresh') { el.classList.add('spin'); await refresh(); el.classList.remove('spin'); return; }
   if (a === 'logout') {
     await api.logout();
-    Object.assign(state, { user: null, profiles: [], sessions: [], photoUrls: {}, tab: 'home', loadError: null });
-    render();
+    signedOut();
     return;
   }
-  if (a === 'start') {
-    await run(async () => { await api.startSession(state.user.id); state.tab = 'home'; await refresh(); window.scrollTo(0, 0); }, 'Timer läuft. Gutes Training!');
+  if (a === 'start') { startSheet(); return; }
+  if (a === 'sport') {
+    if (form) { pickSport(el.dataset.sport); return; }
+    await run(async () => {
+      el.classList.add('on');
+      const row = await api.startSession(state.user.id, el.dataset.sport);
+      closeSheet(); state.tab = 'home'; putSession(row); scrollTop();
+    }, 'Timer läuft. Gutes Training!');
     return;
   }
+  if (a === 'toggle-sports') { renderSportPick(!el.classList.contains('open')); return; }
+  if (a === 'post-menu') { postMenu(el); return; }
+  if (a === 'edit') { sessionSheet('edit', el.dataset.id); return; }
   if (a === 'feed-more') { state.feedCount += 40; render(); await run(loadPhotos); return; }
   if (a === 'finish') { sessionSheet('finish'); return; }
   if (a === 'manual') { sessionSheet('manual'); return; }
   if (a === 'close-sheet') { closeSheet(); return; }
-  if (a === 'add-with') { addWith(); return; }
   if (a === 'toggle-wheel') { toggleWheel(el.dataset.which); return; }
   if (a === 'wheel-pick') { el.parentElement.scrollTo({ top: Number(el.dataset.i) * WHEEL_ITEM, behavior: 'smooth' }); return; }
   if (a === 'chip') {
@@ -856,14 +1024,15 @@ async function onAction(el) {
   if (a === 'discard') {
     const s = activeOf(state.user.id);
     if (s && confirm('Diese laufende Session wirklich verwerfen?')) {
-      await run(async () => { await api.deleteSession(s); closeSheet(); await refresh(); }, 'Session verworfen.');
+      await run(async () => { await api.deleteSession(s); closeSheet(); dropSession(s.id); }, 'Session verworfen.');
     }
     return;
   }
   if (a === 'delete') {
     const s = state.sessions.find((x) => x.id === el.dataset.id);
+    closeSheet();
     if (s && confirm('Diese Session löschen?')) {
-      await run(async () => { await api.deleteSession(s); await refresh(); }, 'Session gelöscht.');
+      await run(async () => { await api.deleteSession(s); dropSession(s.id); }, 'Session gelöscht.');
     }
     return;
   }
@@ -884,14 +1053,15 @@ async function onSubmit(formEl) {
       state.user = { id };
       state.tab = 'home';
       await refresh();
-      window.scrollTo(0, 0);
     });
     return;
   }
   if (kind === 'profile') {
     await run(async () => {
-      await api.updateProfile(state.user.id, { display_name: f.get('display_name').trim(), weekly_goal: Number(f.get('weekly_goal')) });
-      await refresh();
+      const patch = { display_name: f.get('display_name').trim(), weekly_goal: Number(f.get('weekly_goal')) };
+      await api.updateProfile(state.user.id, patch);
+      Object.assign(me(), patch);
+      changed();
     }, 'Profil gespeichert.');
     return;
   }
@@ -914,14 +1084,17 @@ for (const root of [$app, $sheet]) {
 $sheet.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.name === 'with_new') { e.preventDefault(); addWith(); }
 });
+// Eingabe wächst mit dem Namen
+$sheet.addEventListener('input', (e) => {
+  if (e.target.name === 'with_new') e.target.parentElement.dataset.v = e.target.value || e.target.placeholder;
+});
+// iOS lässt die Seite nach dem Schließen der Tastatur manchmal verschoben stehen
+document.addEventListener('focusout', () => setTimeout(() => {
+  if (!document.activeElement?.matches('input, textarea')) window.scrollTo(0, 0);
+}, 50));
 $sheet.addEventListener('change', (e) => {
   if (!form) return;
   const t = e.target;
-  if (t.dataset.action === 'sport') {
-    form.sport = t.value; form.variant = null; form.workout = []; form.km = lastKm(t.value);
-    closeWheels(); renderSportFields();
-    return;
-  }
   if (t.dataset.action !== 'pick-photo') return;
   const file = t.files?.[0];
   if (!file) return;
@@ -946,25 +1119,36 @@ setInterval(tick, 1000);
 
 // Beim Zurückkehren in die App neu laden (z. B. wenn Lena eingecheckt hat)
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && state.ready && state.user && !$sheet.classList.contains('open')) refresh();
+  if (document.visibilityState !== 'visible' || !state.ready || $sheet.classList.contains('open')) return;
+  if (updateReady) location.reload();
+  else if (state.user) refresh();
 });
 
 // ---------- Start ----------
 async function init() {
-  render();
-  if (!api) return;
+  if (!api) { render(); return; }
+  api.onSignedOut?.(() => { if (state.user) signedOut(); });
   try {
-    const id = await api.currentUser();
+    const id = api.rememberedUser?.() || await api.currentUser();
     if (id) state.user = { id };
   } catch (e) {
     state.loadError = errMsg(e);
   }
-  if (state.user) await refresh();
-  state.ready = true;
+  state.ready = !state.user || loadCache();
   render();
+  if (state.user) await refresh();
 }
+let updateReady = false;
 init();
+navigator.storage?.persist?.().catch(() => {}); // Anmeldung und letzten Stand nicht wegräumen lassen
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  // Neue Version geladen: sofort übernehmen, aber nie mitten in einer Eingabe
+  const hadVersion = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadVersion || updateReady) return;
+    updateReady = true;
+    if (state.user && !state.busy && !$sheet.classList.contains('open') && !document.activeElement?.closest('form')) location.reload();
+  });
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
