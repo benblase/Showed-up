@@ -2,7 +2,7 @@
 
 Trainings-Tracker als Web-App (PWA). Kein Build-Schritt.
 
-- `docs/`: die App. GitHub Pages veröffentlicht diesen Ordner bei jedem Push auf `main`.
+- Die App liegt im Hauptordner (`index.html`, `app.js` und so weiter). GitHub Pages veröffentlicht ihn bei jedem Push auf `main`.
 - `supabase/setup.sql`: Datenbank, Zugriffsregeln und Fotospeicher.
 - `supabase/functions/first-login/`: legt beim ersten Login das Passwort fest, einmal pro freigegebener E-Mail.
 
@@ -20,6 +20,6 @@ Passwort vergessen: in Supabase unter Authentication den Nutzer löschen. Beim n
 
 ## Entwickeln
 
-`python3 -m http.server -d docs` starten und `http://localhost:8000/?demo` öffnen (Beispieldaten, ohne Datenbank).
-Bei jeder Änderung an der App `CACHE` in `docs/sw.js` hochzählen. Sportarten stehen in `docs/sports.js`.
-Der Schlüssel in `docs/config.js` ist der öffentliche Publishable Key. Den Secret-Key niemals eintragen.
+`python3 -m http.server` starten und `http://localhost:8000/?demo` öffnen (Beispieldaten, ohne Datenbank).
+Bei jeder Änderung an der App `CACHE` in `sw.js` hochzählen. Sportarten stehen in `sports.js`.
+Der Schlüssel in `config.js` ist der öffentliche Publishable Key. Den Secret-Key niemals eintragen.
