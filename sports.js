@@ -1,5 +1,6 @@
 // Sportarten und ihre Zusatzfelder. Neue Sportart: hier einen Eintrag ergänzen.
-// fields: 'workout' (Trainingsart, Mehrfachauswahl), 'distance' (km), 'variant' (Einfachauswahl aus variants)
+// fields: 'workout' (Trainingsart, Mehrfachauswahl), 'distance' (km), 'variant' (Einfachauswahl aus variants), 'steps' (Schrittzahl)
+// noTime: Sportart ohne Uhrzeit und Dauer, es zählt nur der Tag
 export const SPORTS = [
   { id: 'gym', emoji: '🏋️', label: 'Fitnessstudio', fields: ['workout'] },
   { id: 'mobility', emoji: '🤸', label: 'Mobility', fields: [] },
@@ -14,8 +15,11 @@ export const SPORTS = [
   { id: 'swim', emoji: '🏊', label: 'Schwimmen', fields: ['distance'] },
   { id: 'box', emoji: '🥊', label: 'Boxen', fields: [] },
   { id: 'walk', emoji: '🚶', label: 'Gehen', fields: ['distance'] },
+  { id: 'steps', emoji: '👟', label: '20.000 Schritte', fields: ['steps'], noTime: true },
   { id: 'other', emoji: '💪', label: 'Sonstiges', fields: [] },
 ];
+
+export const MIN_STEPS = 20000; // ab hier zählt der Tag, zugleich Voreinstellung im Scroll-Rad
 
 export const WORKOUTS = ['Push', 'Pull', 'Beine', 'Oberkörper', 'Unterkörper', 'Ganzkörper', 'Core', 'Cardio'];
 

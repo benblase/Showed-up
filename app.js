@@ -1,6 +1,6 @@
 import { createSupabaseApi } from './api.js';
 import { createDemoApi } from './demo-api.js';
-import { SPORTS, WORKOUTS, sportById, sportName } from './sports.js';
+import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js';
 
 const VERSION = '1.3.0';
 const ME_COLOR = '#7A66E6';
@@ -34,10 +34,15 @@ const minutesOf = (s) => (s.ended_at ? Math.max(0, minutesBetween(s.started_at, 
 // Importierte Trainings haben keine Uhrzeit (details.no_clock) und meist keine Dauer.
 // Zeitwerte zeigen wir nur, wenn sie für die Mehrheit der Sessions bekannt sind.
 const timed = (list) => list.filter((s) => minutesOf(s) > 0);
-const timeKnown = (list) => list.length > 0 && timed(list).length * 2 >= list.length;
+const timeKnown = (list) => {
+  const n = list.filter((s) => !sportById(s.sport).noTime).length; // Schritte haben nie eine Dauer
+  return n > 0 && timed(list).length * 2 >= n;
+};
 const fmtDur = (min) => (min < 60 ? `${min} min` : min >= 600 ? `${Math.round(min / 60)} h` : `${Math.floor(min / 60)} h ${pad(min % 60)} min`);
 const fmtClock = (sec) => `${Math.floor(sec / 3600)}:${pad(Math.floor(sec / 60) % 60)}:${pad(sec % 60)}`;
 const fmtKm = (n) => `${String(Math.round(n * 10) / 10).replace('.', ',')} km`;
+const fmtSteps = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, '.');
+const stepsOf = (s) => Number(s.details?.steps) || 0;
 const fmtLongDate = (d) => new Date(d).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
 const isoWeek = (d) => {
   const x = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
@@ -333,6 +338,7 @@ function feedView() {
     if (km) metrics.push(stat(dec1(km), 'km'));
     if (km && mins && sp.pace) { const p = mins / km; metrics.push(stat(`${Math.floor(p)}:${pad(Math.round((p % 1) * 60))}`, '/km')); }
     if (km && mins && sp.speed) metrics.push(stat(dec1(km / (mins / 60)), 'km/h'));
+    if (stepsOf(s)) metrics.push(stat(fmtSteps(stepsOf(s)), 'Schritte'));
     const tags = [d.variant, ...(d.workout || [])].filter(Boolean);
     const body = [
       metrics.length ? `<div class="stats-line">${metrics.join('')}</div>` : '',
@@ -385,6 +391,7 @@ function statsPage(range, anchor) {
   const count = sessionsIn(uid, from, to);
   const mins = mine.reduce((a, s) => a + minutesOf(s), 0);
   const km = mine.reduce((a, s) => a + (Number(s.details?.distance_km) || 0), 0);
+  const steps = mine.reduce((a, s) => a + stepsOf(s), 0);
 
   // Vergleich mit dem vorherigen Zeitraum (bis zum gleichen Zeitpunkt)
   let delta = '';
@@ -436,6 +443,7 @@ function statsPage(range, anchor) {
     row('Sessions', count),
     timeKnown(mine) ? row('Trainingszeit', fmtDur(mins)) : '',
     km ? row('Distanz', fmtKm(km)) : '',
+    steps ? row('Schritte', fmtSteps(steps)) : '',
     timeKnown(mine) ? row('Ø pro Session', fmtDur(Math.round(mins / timed(mine).length))) : '',
   ].join('');
 
@@ -444,7 +452,7 @@ function statsPage(range, anchor) {
   const bySport = {};
   for (const s of mine) { const x = (bySport[s.sport] ||= { n: 0, mins: 0 }); x.n++; x.mins += minutesOf(s); }
   const sportRows = Object.entries(bySport).sort((a, b) => (showTime ? b[1].mins - a[1].mins : 0) || b[1].n - a[1].n).map(([id, x]) => `<div class="trow">
-      <span class="tname"><i>${sportById(id).emoji}</i>${esc(sportById(id).label)}</span><span>${x.n}</span>${showTime ? `<span>${hoursOf(x.mins)} h</span>` : ''}</div>`).join('');
+      <span class="tname"><i>${sportById(id).emoji}</i>${esc(sportById(id).label)}</span><span>${x.n}</span>${showTime ? `<span>${sportById(id).noTime ? '' : `${hoursOf(x.mins)} h`}</span>` : ''}</div>`).join('');
 
   return `<section class="card">
       <div class="period">
@@ -577,9 +585,9 @@ function closeSheet() {
 }
 
 // Kacheln für die Sportart, zuletzt genutzte zuerst
-function sportGrid(selected) {
+function sportGrid(selected, timer = false) {
   const recents = recentSports(state.user.id);
-  const list = [...recents.map(sportById), ...SPORTS.filter((s) => !recents.includes(s.id))];
+  const list = [...recents.map(sportById), ...SPORTS.filter((s) => !recents.includes(s.id))].filter((s) => !(timer && s.noTime));
   return `<div class="sport-grid">${list.map((s) => `<button type="button" class="sport-tile ${s.id === selected ? 'on' : ''}" data-action="sport" data-sport="${s.id}"><i>${s.emoji}</i><span>${esc(s.label)}</span></button>`).join('')}</div>`;
 }
 // Check-in: erst die Sportart, dann läuft der Timer
@@ -588,7 +596,7 @@ function startSheet() {
       <button type="button" class="link" data-action="close-sheet">Abbrechen</button>
       <h2>Was trainierst du?</h2>
       <span></span>
-    </div>${sportGrid(null)}`);
+    </div>${sportGrid(null, true)}`);
 }
 // Kleines Menü an den drei Punkten einer Karte
 function postMenu(btn) {
@@ -622,6 +630,7 @@ function sessionSheet(mode, id) {
     mode, session: src, photo: null, previewUrl: null, sport, workout: [...(d.workout || [])], variant: d.variant || null,
     start, dur: Math.min(24 * 60 - 1, dur), noClock: Boolean(d.no_clock), days, with: [...(d.with || [])], companions: companionsOf(uid),
     km: mode === 'edit' ? Number(d.distance_km) || 0 : lastKm(sport),
+    steps: Math.max(MIN_STEPS, stepsOf({ details: d })),
   };
   for (const n of form.with) if (!form.companions.includes(n)) form.companions.push(n);
   const oldPhoto = mode === 'edit' && src.photo_path && state.photoUrls[src.photo_path];
@@ -650,7 +659,7 @@ function sessionSheet(mode, id) {
       </div>
     </div>
 
-    <div class="times card">${wheelRow('start', 'Start')}${wheelRow('dur', 'Dauer')}<div id="km-slot"></div></div>
+    <div class="times card" id="times"></div>
 
     <div id="sport-fields"></div>
 
@@ -684,6 +693,7 @@ function pickSport(id) {
   closeWheels();
   renderSportPick(false);
   renderSportFields();
+  if (sportById(id).fields.includes('steps')) toggleWheel('steps');
 }
 
 // Wer dabei sein kann: die anderen Profile und Personen aus früheren Sessions
@@ -718,7 +728,7 @@ function lastKm(sport) {
   return s ? Math.round(Number(s.details.distance_km) * 10) / 10 : 0;
 }
 
-// ---------- Scroll-Räder (wie in iOS) für Start, Dauer und Distanz ----------
+// ---------- Scroll-Räder (wie in iOS) für Start, Dauer, Distanz und Schritte ----------
 const WHEEL_ITEM = 40;
 function dayShort(d) {
   const k = dayKey(d);
@@ -741,6 +751,12 @@ const WHEELS = {
       const day = form.days[d]; form.start = new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m);
     },
   },
+  day: {
+    heads: ['Tag'],
+    label: () => dayShort(form.start),
+    cols: () => [['mid', form.days.map(dayShort), Math.max(0, form.days.findIndex((x) => dayKey(x) === dayKey(form.start)))]],
+    apply: ([d]) => { const day = form.days[d]; form.start = new Date(day.getFullYear(), day.getMonth(), day.getDate(), form.start.getHours(), form.start.getMinutes()); },
+  },
   dur: {
     heads: ['Stunden', 'Minuten'],
     label: () => (form.dur ? fmtDur(form.dur) : 'keine'),
@@ -752,6 +768,15 @@ const WHEELS = {
     label: () => (form.km > 0 ? fmtKm(form.km) : 'keine'),
     cols: () => [['num', nums(301), Math.floor(form.km)], ['unit', nums(10, (i) => `,${i}`), Math.round(form.km * 10) % 10]],
     apply: ([a, b]) => { form.km = Math.round((a + b / 10) * 10) / 10; },
+  },
+  steps: { // links Tausender, rechts Hunderter
+    heads: ['Schritte'],
+    label: () => fmtSteps(form.steps),
+    cols: () => [['num', nums(100 - MIN_STEPS / 1000, (i) => `${MIN_STEPS / 1000 + i}.`), Math.floor((form.steps - MIN_STEPS) / 1000)], ['unit', nums(10, (i) => `${i}00`), Math.floor(form.steps / 100) % 10]],
+    apply: ([a, b]) => {
+      const n = MIN_STEPS + a * 1000 + b * 100;
+      if (n !== Math.floor(form.steps / 100) * 100) form.steps = n; // genaue Zahl behalten, solange niemand dreht
+    },
   },
 };
 const wheelRow = (key, label) => `<div class="time-row">
@@ -801,9 +826,12 @@ function markWheel(col) {
 function renderSportFields() {
   const sp = sportById(form.sport);
   const box = document.getElementById('sport-fields');
-  const kmSlot = document.getElementById('km-slot');
   if (!box) return;
-  kmSlot.innerHTML = sp.fields.includes('distance') ? wheelRow('km', 'Distanz') : '';
+  document.getElementById('times').innerHTML = [
+    sp.noTime ? wheelRow('day', 'Tag') : wheelRow('start', 'Start') + wheelRow('dur', 'Dauer'),
+    sp.fields.includes('distance') ? wheelRow('km', 'Distanz') : '',
+    sp.fields.includes('steps') ? wheelRow('steps', 'Schritte') : '',
+  ].join('');
   let html = '';
   if (sp.fields.includes('variant')) {
     html += `<div class="field-label">Art</div><div class="chips">${sp.variants.map((v) =>
@@ -832,14 +860,20 @@ function showFormError(msg) {
 
 async function saveSession(f) {
   addWith(); // getippter, noch nicht bestätigter Name
-  const start = form.start;
-  const end = new Date(start.getTime() + form.dur * 60000);
-  if (form.dur < 1 && !form.noClock) return showFormError('Die Dauer muss mindestens eine Minute sein.');
+  const sp = sportById(form.sport);
+  let start = form.start;
+  if (sp.noTime) { // nur der Tag zählt: 12 Uhr als Platzhalter, heute höchstens jetzt
+    const noon = startOfDay(start); noon.setHours(12);
+    start = new Date(Math.min(noon, new Date()));
+  }
+  const end = sp.noTime ? start : new Date(start.getTime() + form.dur * 60000);
+  if (form.dur < 1 && !form.noClock && !sp.noTime) return showFormError('Die Dauer muss mindestens eine Minute sein.');
   if (start - new Date() > 60000) return showFormError('Der Start darf nicht in der Zukunft liegen.');
 
-  const sp = sportById(form.sport);
   const { workout, variant, distance_km, with: _with, no_clock, ...details } = form.mode === 'edit' ? form.session.details || {} : {}; // unbekannte Angaben behalten
-  if (form.noClock) details.no_clock = true;
+  if (form.noClock || sp.noTime) details.no_clock = true;
+  if (sp.fields.includes('steps')) details.steps = form.steps;
+  else if (form.session?.sport === 'steps' && form.sport !== 'walk') delete details.steps;
   if (sp.fields.includes('workout') && form.workout.length) details.workout = form.workout;
   if (sp.fields.includes('variant') && form.variant) details.variant = form.variant;
   if (form.with.length) details.with = form.with;
