@@ -1,0 +1,6 @@
+{
+  // Statische Seite auf Cloudflare Workers, ohne Build-Schritt
+  "name": "showed-up",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./docs" }
+}
