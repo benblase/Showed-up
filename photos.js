@@ -15,6 +15,7 @@ export function createPhotos(sign) {
   const links = new Map();
   const near = new Set(); // Bilder in der Nähe des Blickfelds
   const soon = new Set(); // Pfade im Feed, die bald an der Reihe sind: ihre Adressen kommen gleich mit
+  const gone = new Set(); // gelöschte Fotos: auch ein noch laufender Download legt sie nicht wieder ab
   let round = 0; // zählt beim Abmelden hoch, damit laufende Downloads nichts mehr ablegen
 
   const key = (path) => new URL(`foto/${path}`, document.baseURI).href;
@@ -73,11 +74,12 @@ export function createPhotos(sign) {
 
   // needed(): false, wenn das Bild inzwischen weit weg gescrollt ist. el: der Platzhalter, falls es einen gibt
   async function load(path, needed, el) {
+    if (gone.has(path)) return null;
     const mine = round;
     soon.delete(path);
     const c = await store();
     const hit = await c?.match(key(path));
-    if (hit) { const blob = await hit.blob(); return mine === round ? keep(path, URL.createObjectURL(blob)) : null; }
+    if (hit) { const blob = await hit.blob(); return mine === round && !gone.has(path) ? keep(path, URL.createObjectURL(blob)) : null; }
     return slot(async () => {
       if (mine !== round || !needed()) return null;
       const url = await link(path);
@@ -86,7 +88,7 @@ export function createPhotos(sign) {
       const res = await fetch(url);
       if (!res.ok) { links.delete(path); return null; }
       const blob = await res.blob();
-      if (mine !== round) return null;
+      if (mine !== round || gone.has(path)) return null;
       save(c, path, blob);
       return keep(path, URL.createObjectURL(blob));
     }, el);
@@ -165,6 +167,16 @@ export function createPhotos(sign) {
       if (!path || !blob) return;
       keep(path, URL.createObjectURL(blob));
       save(await store(), path, blob);
+    },
+    // Gelöschtes Foto sofort vom Gerät nehmen
+    async drop(path) {
+      gone.add(path);
+      const url = urls.get(path);
+      urls.delete(path);
+      links.delete(path);
+      soon.delete(path);
+      if (url?.startsWith('blob:')) URL.revokeObjectURL(url);
+      try { await (await store())?.delete(key(path)); } catch { /* prune() räumt beim nächsten Abgleich auf */ }
     },
     // Nur diese Fotos behalten, alle anderen vom Gerät löschen
     async prune(paths) {
