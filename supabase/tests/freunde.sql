@@ -37,7 +37,7 @@ insert into public.comments (session_id, user_id, body) values (t.id('sLena'), t
 
 -- Altes und Fotos: je ein Training vor und nach dem Stichtag, mit Foto
 insert into public.sessions (user_id, started_at, ended_at, photo_path) select id, x.at, x.at, id || '/' || x.n || '.jpg'
-  from public.profiles, (values ('alt', timestamptz '2026-12-24 23:59:59+01'), ('neu', timestamptz '2026-12-25 00:00+01')) x(n, at);
+  from public.profiles, (values ('alt', timestamptz '2026-12-30 23:59:59+01'), ('neu', timestamptz '2026-12-31 00:00+01')) x(n, at);
 insert into storage.objects (bucket_id, name) select 'checkins', id || '/' || n || '.jpg' from public.profiles, unnest(array['alt', 'neu', 'avatar-1']) n;
 insert into t.ids select n || p.display_name, s.id from public.sessions s join public.profiles p on p.id = s.user_id, unnest(array['alt', 'neu']) n where s.photo_path = p.id || '/' || n || '.jpg';
 insert into public.comments (session_id, user_id, body) values (t.id('altBen'), t.id('Ben'), 'alter Kommentar');
@@ -87,11 +87,16 @@ select t.ok(t.sees('altOzan') and t.photo('Ozan', 'alt'), 'Ozan sieht eigenes Al
 select t.fails($$insert into public.comments (session_id, user_id, body) values (t.id('altBen'), t.id('Ozan'), 'x')$$, 'Freund kommentiert Altes');
 select t.as('Ben');
 select t.ok(t.sees('altOzan'), 'Ben sieht Altes von Ozan');
+select t.ok(public.histories() = '{}', 'Ben braucht keine Jahreszahlen, er sieht alles');
 select t.as('Ozan');
 insert into public.comments (session_id, user_id, body) values (t.id('sBen'), t.id('Ozan'), 'stark');
+select t.ok((select array_agg(k) from jsonb_object_keys(public.histories()) k) = array[t.id('Ben')::text], 'Jahreszahlen nur vom Freund, nicht von Lena');
+select t.ok(public.histories() -> t.id('Ben')::text -> 'days' ? '2026-12-30' and not public.histories() -> t.id('Ben')::text -> 'days' ? '2026-12-31', 'aktive Tage nur vor der Grenze');
+select t.ok(public.histories()::text !~ (t.id('Lena') || '|jpg|Gast|Chat|title|note|with_ids|' || t.id('altBen')), 'Jahreszahlen ohne Lena, Fotos, Texte, Gäste und Trainings');
 select t.ok((select count(*) from public.private_notes) = 0 and (select count(*) from public.sessions where note is not null) = 0, 'Freund sieht die Chat-Texte nicht');
 select public.remove_friend(t.id('Ben'));
 select t.ok((select count(distinct user_id) from public.sessions) = 1, 'beendet: Ozan sieht Ben nicht mehr');
+select t.ok(public.histories() = '{}', 'beendet: keine Jahreszahlen mehr');
 select t.as('Ben');
 select t.ok((select count(distinct user_id) from public.sessions) = 2, 'beendet: Ben sieht Ozan nicht mehr');
 select t.fails($$update public.profiles set display_name = 'LENA' where id = t.id('Ben')$$, 'in Lena umbenennen');
@@ -103,8 +108,9 @@ select set_config('test.uid', '', false);
 select t.ok((select count(distinct user_id) from public.sessions) = 0 and (select count(*) from public.people()) = 0, 'ohne Konto nichts');
 set role anon;
 select t.fails('select * from public.people()', 'Personenliste ohne Anmeldung');
+select t.fails('select public.histories()', 'Jahreszahlen ohne Anmeldung');
 select t.fails('select * from public.profiles', 'Profile ohne Anmeldung');
-
+select t.fails('select * from public.photo_moves_open(1)', 'Foto-Umzug ohne Anmeldung');
 -- Favoriten: nur eigene, nur bekannte Form
 reset role; select t.as('Ben K.'); set role authenticated;
 update public.profiles set favorites = '["gym", "snowboard"]' where id = t.id('Ben');
@@ -114,3 +120,9 @@ select t.ok((select favorites from public.profiles where id = t.id('Lena')) is n
 select t.fails(format('update public.profiles set favorites = %L where id = t.id(''Ben'')', f), 'Favoriten abgelehnt: ' || f)
   from unnest(array['[]', '{}', '"gym"', '["<b>"]', '[1]', '["a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a"]']) f;
 reset role;
+-- Foto-Umzug: gelöschte Fotos kommen nicht zurück
+insert into private.photo_moves (old_path, new_path) select photo_path, user_id || '/umzug_' || id || '.jpg' from public.sessions where photo_path is not null;
+update public.sessions set photo_path = null where id = t.id('neuBen');
+select t.ok(public.photo_move_link(t.id('Ben') || '/alt.jpg'), 'Umzug meldet Erfolg');
+select t.ok((select photo_path like '%/umzug_%' from public.sessions where id = t.id('altBen')), 'Foto hängt am neuen Pfad');
+select t.ok(not public.photo_move_link(t.id('Ben') || '/neu.jpg') and (select photo_path is null from public.sessions where id = t.id('neuBen')), 'gelöschtes Foto bleibt gelöscht');

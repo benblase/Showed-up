@@ -1,10 +1,10 @@
-import { createSupabaseApi } from './api.js?v=42';
-import { SPORTS, SPORT_GROUPS, SUGGESTED_SPORTS, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=42';
-import { ICON, sportIcon } from './icons.js?v=42';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=42';
-import { createPhotos } from './photos.js?v=42';
+import { createSupabaseApi } from './api.js?v=43';
+import { SPORTS, SPORT_GROUPS, SUGGESTED_SPORTS, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=43';
+import { ICON, sportIcon } from './icons.js?v=43';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=43';
+import { createPhotos } from './photos.js?v=43';
 
-const VERSION = '1.17.1';
+const VERSION = '1.17.2';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -24,7 +24,7 @@ const FEED_MORE = 10; // so viele kommen beim Scrollen jeweils dazu, FEED_AHEAD 
 const FEED_AHEAD = 7000;
 
 const state = {
-  ready: false, user: null, profiles: [], people: [], signup: false, sessions: [], reactions: [], comments: [], avatars: {}, rev: 0,
+  ready: false, user: null, profiles: [], people: [], histories: {}, signup: false, sessions: [], reactions: [], comments: [], avatars: {}, rev: 0,
   tab: 'home', pages: [], busy: false, loadError: null, feedCount: FEED_FIRST,
 };
 const $app = document.getElementById('app');
@@ -45,9 +45,9 @@ const minutesOf = (s) => whenOf(s).mins;
 // Importierte Trainings haben keine Uhrzeit (details.no_clock) und meist keine Dauer.
 // Zeitwerte zeigen wir nur, wenn sie für die Mehrheit der Sessions bekannt sind.
 const timed = (list) => list.filter((s) => minutesOf(s) > 0);
-const timeKnown = (list) => {
-  const n = list.filter((s) => !sportById(s.sport).noTime).length; // Schritte haben nie eine Dauer
-  return n > 0 && timed(list).length * 2 >= n;
+const timeKnown = (list, h = { timeable: 0, timed: 0 }) => {
+  const n = list.filter((s) => !sportById(s.sport).noTime).length + h.timeable; // Schritte haben nie eine Dauer
+  return n > 0 && (timed(list).length + h.timed) * 2 >= n;
 };
 // Zeiten überall gleich: 45m, 2h, 2h 10m
 const fmtDur = (min) => { const h = Math.floor(min / 60); const m = Math.round(min % 60); return [h ? `${h}h` : '', m || !h ? `${m}m` : ''].filter(Boolean).join(' '); };
@@ -135,8 +135,19 @@ function groupedBy(list, keyOf) {
   return m;
 }
 // Aktive Tage je Person, sortiert, mit erster und letzter Session des Tages
+// Freunde, deren ältere Trainings man nicht sieht: davon gibt es nur fertige Zahlen (api.histories)
+const histOf = (uid) => state.histories[uid];
+const hidden = (uid, day) => day < (histOf(uid)?.until || '');
+function histIn(uid, from, to) {
+  const [a, b] = [dayKey(from).slice(0, 7), dayKey(addDays(to, -1)).slice(0, 7)];
+  const inside = (m) => m.month >= a && m.month <= b;
+  const months = (histOf(uid)?.months || []).filter(inside);
+  const sum = (k) => months.reduce((n, m) => n + Number(m[k]), 0);
+  const sports = (histOf(uid)?.sports || []).filter(inside).map((x) => ({ id: x.sport, n: x.n, mins: x.mins }));
+  return { n: sum('n'), mins: sum('mins'), timeable: sum('timeable'), timed: sum('timed'), timedN: sum('timed_n'), km: sum('km'), steps: sum('steps'), sports };
+}
 const daySpans = indexed((sessions) => {
-  const byUser = new Map();
+  const byUser = new Map(Object.entries(state.histories).map(([id, h]) => [id, new Map(h.days.map((day) => { const t = Number(dayDate(day)); return [day, { first: t, last: t }]; }))]));
   for (const s of sessions) {
     const { t, day } = whenOf(s);
     if (!byUser.has(s.user_id)) byUser.set(s.user_id, new Map());
@@ -188,6 +199,7 @@ function roundOf(s) {
   if (!rounds) {
     rounds = new Map();
     const seen = {};
+    for (const [id, h] of Object.entries(state.histories)) for (const day of h.days) (seen[id + day.slice(0, 4)] ||= { days: 0, day: null, keys: [] }).days++;
     for (const x of [...state.sessions].sort((a, b) => whenOf(a).t - whenOf(b).t)) {
       const { day } = whenOf(x);
       const u = (seen[x.user_id + day.slice(0, 4)] ||= { days: 0, day: null, keys: [] });
@@ -435,6 +447,7 @@ function daysOf(uid) {
     if (mins >= d.top) { d.top = mins; d.sport = s.sport; } // Icon: die längste Session des Tages
   }
   for (const d of Object.values(out)) { d.n = d.keys.size; }
+  for (const day of histOf(uid)?.days || []) out[day] ||= { n: 1, mins: 0, sport: null, hidden: true };
   return (byUser[uid] = out);
 }
 const dayClass = (d, date) => (d ? 'active' : date > new Date() ? 'future' : 'free');
@@ -442,6 +455,7 @@ const dayClass = (d, date) => (d ? 'active' : date > new Date() ? 'future' : 'fr
 function dayAttrs(date, d) {
   const k = dayKey(date);
   const name = fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' });
+  if (d?.hidden) return `disabled aria-label="${name}, aktiv"`;
   if (d) return `data-action="list" data-from="${k}" data-to="${dayKey(addDays(date, 1))}" aria-label="${name}, aktiv"`;
   return date > new Date() || who() !== state.user.id ? `disabled aria-label="${name}"` : `data-action="manual" data-day="${k}" aria-label="${name}, nachtragen"`;
 }
@@ -452,7 +466,7 @@ function weekStrip(ws) {
   return `<div class="strip">${WD.map((w, i) => {
     const date = addDays(ws, i);
     const d = days[dayKey(date)];
-    return `<button class="sd ${dayClass(d, date)} ${dayKey(date) === today ? 'today' : ''}" ${dayAttrs(date, d)}><span>${w.slice(0, 1)}</span><i>${d ? sportIcon(d.sport) : date.getDate()}</i>${d?.n > 1 ? '<em></em>' : ''}</button>`;
+    return `<button class="sd ${dayClass(d, date)} ${dayKey(date) === today ? 'today' : ''}" ${dayAttrs(date, d)}><span>${w.slice(0, 1)}</span><i>${d?.sport ? sportIcon(d.sport) : date.getDate()}</i>${d?.n > 1 ? '<em></em>' : ''}</button>`;
   }).join('')}</div>`;
 }
 
@@ -811,14 +825,16 @@ function statsPage(range, anchor) {
   const inRange = (s, a, b) => s.user_id === uid && s.ended_at && whenOf(s).t >= a && whenOf(s).t < b;
   const mine = state.sessions.filter((s) => inRange(s, from, to));
   const days = daysShowed(uid, from, to).size;
-  const count = sessionsIn(uid, from, to);
-  const mins = mine.reduce((a, s) => a + minutesOf(s), 0);
-  const km = mine.reduce((a, s) => a + (Number(s.details?.distance_km) || 0), 0);
-  const steps = mine.reduce((a, s) => a + stepsOf(s), 0);
+  const early = hidden(uid, dayKey(from)); // nur fertige Zahlen: nichts zum Antippen, pro Woche nur die Tage
+  const old = histIn(uid, from, to);
+  const count = sessionsIn(uid, from, to) + old.n;
+  const mins = mine.reduce((a, s) => a + minutesOf(s), 0) + old.mins;
+  const km = mine.reduce((a, s) => a + (Number(s.details?.distance_km) || 0), 0) + old.km;
+  const steps = mine.reduce((a, s) => a + stepsOf(s), 0) + old.steps;
 
   // Vergleich mit dem vorherigen Zeitraum (bis zum gleichen Zeitpunkt)
   let delta = '';
-  const hasEarlier = state.sessions.some((s) => s.user_id === uid && whenOf(s).t < from);
+  const hasEarlier = state.sessions.some((s) => s.user_id === uid && whenOf(s).t < from) || histOf(uid)?.days[0] < dayKey(from);
   if (prevFrom && hasEarlier) {
     const elapsed = Math.min(now, to) - from; // laufender Zeitraum: bis heute vergleichen
     const prevDays = daysShowed(uid, prevFrom, new Date(prevFrom.getTime() + elapsed)).size;
@@ -842,7 +858,7 @@ function statsPage(range, anchor) {
     const cells = nums(new Date(y, from.getMonth() + 1, 0).getDate()).map((_, i) => {
       const date = new Date(y, from.getMonth(), i + 1);
       const d = dayMap[dayKey(date)];
-      return `<button class="cd ${dayClass(d, date)} ${dayKey(date) === dayKey(now) ? 'today' : ''}" ${dayAttrs(date, d)}><i>${d ? sportIcon(d.sport) : ''}</i><span>${i + 1}</span>${d?.n > 1 ? '<em></em>' : ''}</button>`;
+      return `<button class="cd ${dayClass(d, date)} ${dayKey(date) === dayKey(now) ? 'today' : ''}" ${dayAttrs(date, d)}><i>${d?.sport ? sportIcon(d.sport) : ''}</i><span>${i + 1}</span>${d?.n > 1 ? '<em></em>' : ''}</button>`;
     }).join('');
     chart = `<div class="cal"><div class="cal-head">${WD.map((w) => `<span>${w}</span>`).join('')}</div><div class="cal-grid">${blanks}${cells}</div></div>`;
   } else {
@@ -856,18 +872,18 @@ function statsPage(range, anchor) {
     }).join('')}</div></div>`).join('')}</div>`;
   }
 
-  const span = `data-from="${dayKey(from)}" data-to="${dayKey(to)}"`;
+  const span = early ? 'disabled' : `data-from="${dayKey(from)}" data-to="${dayKey(to)}"`;
   const tile = (label, value, by = '') => `<button class="metric" data-action="list" data-by="${by}" ${span}><span>${label}</span><b>${value}</b></button>`;
-  const showTime = timeKnown(mine);
-  const summary = [
+  const showTime = timeKnown(mine, old);
+  const summary = early && range === 'week' ? '' : [
     showTime ? tile('Zeit', fmtDur(mins), 'time') : '',
     tile('Sessions', count),
-    showTime ? tile('Ø Session', fmtDur(Math.round(mins / countSessions(timed(mine)))), 'time') : '',
+    showTime ? tile('Ø Session', fmtDur(Math.round(mins / (countSessions(timed(mine)) + old.timedN))), 'time') : '',
     km ? tile('Distanz', `${km < 100 ? dec1(km) : Math.round(km)} km`, 'km') : '',
     steps ? tile('Schritte', fmtSteps(steps), 'steps') : '',
   ].join('');
 
-  const sports = sportRows(mine, span);
+  const sports = early && range === 'week' ? '' : sportRows(mine, span, old, showTime);
 
   return `<section class="card">
       <div class="period">
@@ -882,15 +898,16 @@ function statsPage(range, anchor) {
     ${sports ? `<h3 class="section">Sportarten</h3><section class="card list">${sports}</section>` : ''}`;
 }
 // Sportarten: Icon, Balken nach Anzahl, rechts Anzahl und Zeit
-function sportRows(list, span) {
-  const showTime = timeKnown(list);
+function sportRows(list, span, old = { sports: [] }, showTime = timeKnown(list)) {
   const bySport = {};
   for (const s of list) { const x = (bySport[s.sport] ||= { keys: new Set(), mins: 0 }); x.keys.add(groupKey(s)); x.mins += minutesOf(s); }
-  const ranked = Object.entries(bySport).sort((a, b) => b[1].keys.size - a[1].keys.size || b[1].mins - a[1].mins);
+  for (const x of Object.values(bySport)) x.n = x.keys.size;
+  for (const o of old.sports) { const x = (bySport[o.id] ||= { n: 0, mins: 0 }); x.n += o.n; x.mins += o.mins; }
+  const ranked = Object.entries(bySport).sort((a, b) => b[1].n - a[1].n || b[1].mins - a[1].mins);
   return ranked.map(([id, x]) => `<button class="sport-row" data-action="list" data-sport="${esc(id)}" ${span}>
       <i class="sicon">${sportIcon(id)}</i>
-      <div class="sport-main"><div class="sport-line"><span>${esc(sportById(id).label)}</span><b>${x.keys.size}×</b></div>
-        <div class="sport-bar"><div style="width:${(x.keys.size / ranked[0][1].keys.size) * 100}%"></div></div></div>
+      <div class="sport-main"><div class="sport-line"><span>${esc(sportById(id).label)}</span><b>${x.n}×</b></div>
+        <div class="sport-bar"><div style="width:${(x.n / ranked[0][1].n) * 100}%"></div></div></div>
       ${showTime ? `<span class="sport-time">${x.mins ? fmtDur(x.mins) : ''}</span>` : ''}</button>`).join('');
 }
 // Schlanke Balken mit dem Wert direkt darüber. items: { v, text, label, attrs }
@@ -920,23 +937,33 @@ function statsView() {
   const range = period().statsRange || 'month';
   // Rekorde über alle geladenen Sessions
   const all = state.sessions.filter((s) => s.user_id === uid && s.ended_at);
-  const longest = all.reduce((a, s) => (minutesOf(s) > (a ? minutesOf(a) : 0) ? s : a), null);
-  const farthest = all.reduce((a, s) => ((Number(s.details?.distance_km) || 0) > (Number(a?.details?.distance_km) || 0) ? s : a), null);
+  const kmOf = (s) => Number(s.details?.distance_km) || 0;
+  const long = all.reduce((a, s) => (minutesOf(s) > (a ? minutesOf(a) : 0) ? s : a), null);
+  const far = all.reduce((a, s) => ((Number(s.details?.distance_km) || 0) > (Number(a?.details?.distance_km) || 0) ? s : a), null);
+  const one = (x) => `data-from="${whenOf(x).day}" data-to="${dayKey(addDays(x.started_at, 1))}" data-id="${x.id}"`;
+  // { sport, day, mins, km, attrs }, aus den Trainings oder den fertigen Zahlen
+  const pick = (s, o, v) => {
+    const own = s && { sport: s.sport, day: whenOf(s).day, mins: minutesOf(s), km: kmOf(s), attrs: one(s) };
+    return o && o[v] > (own?.[v] || 0) ? { ...o, attrs: 'disabled' } : own;
+  };
+  const longest = pick(long, histOf(uid)?.longest, 'mins');
+  const farthest = pick(far, histOf(uid)?.farthest, 'km');
   let best = { v: 0, w: null };
-  for (let w = startOfWeek(all.length ? whenOf(all[all.length - 1]).t : now); w <= now; w = addDays(w, 7)) {
+  const firstDay = Object.keys(daysOf(uid)).sort()[0];
+  for (let w = startOfWeek(firstDay ? dayDate(firstDay) : now); w <= now; w = addDays(w, 7)) {
     const v = daysShowed(uid, w, addDays(w, 7)).size;
     if (v > best.v) best = { v, w };
   }
   const when = (d) => fmtDate(new Date(d), { day: 'numeric', month: 'long', year: 'numeric' });
   const rec = (label, sub, value, attrs) => `<button class="row" data-action="list" ${attrs}><span>${label}<small>${sub}</small></span><b>${value}${ICON.next}</b></button>`;
-  const one = (x) => `data-from="${whenOf(x).day}" data-to="${dayKey(addDays(x.started_at, 1))}" data-id="${x.id}"`;
+  const span = (from, to) => (hidden(uid, from) ? 'disabled' : `data-from="${from}" data-to="${to}"`);
   const { run, weeks, top } = dayRecords(daysOf(uid));
   const open = (label, sub, value, kind) => `<button class="row" data-action="records" data-kind="${kind}"><span>${label}<small>${sub}</small></span><b>${value}${ICON.next}</b></button>`;
   const records = [
-    longest && rec('Längste Session', `${sportById(longest.sport).label}, ${when(longest.started_at)}`, fmtDur(minutesOf(longest)), one(longest)),
-    farthest && Number(farthest.details?.distance_km) > 0 && rec('Weiteste Strecke', `${sportById(farthest.sport).label}, ${when(farthest.started_at)}`, fmtKm(Number(farthest.details.distance_km)), one(farthest)),
-    run?.n > 1 && rec('Tage am Stück', `${when(dayDate(run.from))} bis ${when(dayDate(run.to))}`, run.n, `data-from="${run.from}" data-to="${plusDays(run.to, 1)}"`),
-    best.w && rec('Beste Woche', `KW ${isoWeek(best.w)} ${addDays(best.w, 3).getFullYear()}`, `${best.v} ${best.v === 1 ? 'Tag' : 'Tage'}`, `data-from="${dayKey(best.w)}" data-to="${dayKey(addDays(best.w, 7))}"`),
+    longest && rec('Längste Session', `${sportById(longest.sport).label}, ${when(dayDate(longest.day))}`, fmtDur(longest.mins), longest.attrs),
+    farthest?.km > 0 && rec('Weiteste Strecke', `${sportById(farthest.sport).label}, ${when(dayDate(farthest.day))}`, fmtKm(farthest.km), farthest.attrs),
+    run?.n > 1 && rec('Tage am Stück', `${when(dayDate(run.from))} bis ${when(dayDate(run.to))}`, run.n, span(run.from, plusDays(run.to, 1))),
+    best.w && rec('Beste Woche', `KW ${isoWeek(best.w)} ${addDays(best.w, 3).getFullYear()}`, `${best.v} ${best.v === 1 ? 'Tag' : 'Tage'}`, span(dayKey(best.w), dayKey(addDays(best.w, 7)))),
     weeks.length && open('Perfekte Wochen', 'Sieben von sieben Tagen', weeks.length, 'weeks'),
     top && open('Meilensteine', `${top.n}. aktiver Tag am ${when(dayDate(top.day))}`, top.n, 'miles'),
   ].filter(Boolean).join('');
@@ -944,7 +971,7 @@ function statsView() {
   return `<div class="seg seg3" role="tablist">
       ${[['week', 'Woche'], ['month', 'Monat'], ['year', 'Jahr']].map(([k, l]) => `<button class="${range === k ? 'on' : ''}" data-action="range" data-range="${k}">${l}</button>`).join('')}
     </div>
-    ${personPage() ? '' : recapCard(range === 'year' && state.statsAnchor ? state.statsAnchor.getFullYear() : now.getFullYear())}
+    ${recapCard(range === 'year' && state.statsAnchor ? state.statsAnchor.getFullYear() : now.getFullYear())}
     <div class="pager" id="pager">
       <div class="page">${statsPage(range, period().statsAnchor || now)}</div>
     </div>
@@ -960,7 +987,7 @@ function recordsSheet(kind) {
   const date = (key) => fmtDate(dayDate(key), { day: 'numeric', month: 'long' });
   const items = kind === 'weeks'
     ? perfectWeeks(days).map((w) => ({ year: weekYear(w), label: `KW ${isoWeek(dayDate(w))}`, value: `${date(w)} bis ${date(plusDays(w, 6))}`, attrs: `data-action="stats-at" data-range="week" data-at="${w}"` }))
-    : milestones(days).map((m) => ({ year: Number(m.day.slice(0, 4)), label: `${m.n}. aktiver Tag`, value: date(m.day), attrs: `data-action="list" data-from="${m.day}" data-to="${plusDays(m.day, 1)}"` }));
+    : milestones(days).map((m) => ({ year: Number(m.day.slice(0, 4)), label: `${m.n}. aktiver Tag`, value: date(m.day), attrs: hidden(who(), m.day) ? 'disabled' : `data-action="list" data-from="${m.day}" data-to="${plusDays(m.day, 1)}"` }));
   const years = [...new Set(items.map((x) => x.year))].sort((a, b) => b - a);
   openSheet(`<div class="sheet-bar"><button type="button" class="link" data-action="close-sheet">Schließen</button><h2>${kind === 'weeks' ? 'Perfekte Wochen' : 'Meilensteine'}</h2></div>
     ${years.map((y) => `<h3 class="day-head">${y}</h3><section class="card list">${items.filter((x) => x.year === y).reverse().map((x) =>
@@ -971,21 +998,25 @@ function recordsSheet(kind) {
 function recapCard(year) {
   const now = new Date().getFullYear();
   const y = Math.min(year, now - 1);
-  return daysShowed(state.user.id, new Date(y, 0, 1), new Date(y + 1, 0, 1)).size
-    ? `<button class="recap-card" data-action="recap" data-year="${y}"><b>Dein Rückblick ${y}</b>${ICON.next}</button>` : '';
+  return daysShowed(who(), new Date(y, 0, 1), new Date(y + 1, 0, 1)).size
+    ? `<button class="recap-card" data-action="recap" data-year="${y}"><b>${who() === state.user.id ? 'Dein ' : ''}Rückblick ${y}</b>${ICON.next}</button>` : '';
 }
 let recap = null; // { pages, i }
 function openRecap(year) {
-  const uid = state.user.id;
-  // Mit wem du am häufigsten trainiert hast
-  const together = (p) => state.sessions.filter((s) => s.user_id === uid && whenOf(s).day.startsWith(String(year)) && wasWith(s, p.id)).length;
-  const partner = state.profiles.filter((p) => p.id !== uid).sort((a, b) => together(b) - together(a))[0];
+  const uid = who();
+  const own = uid === state.user.id;
+  const old = histOf(uid);
+  // Mit wem am häufigsten trainiert wurde
+  const together = (p) => state.sessions.filter((s) => s.user_id === uid && whenOf(s).day.startsWith(String(year)) && wasWith(s, p.id)).length
+    + (old?.joint[p.id] || []).filter((d) => d.startsWith(String(year))).length;
+  const partner = state.profiles.filter((p) => p.id !== uid && (own || together(p))).sort((a, b) => together(b) - together(a))[0];
   const of = (id, mate) => state.sessions.filter((s) => s.user_id === id && s.ended_at).map((s) => ({
     day: whenOf(s).day, sport: s.sport, mins: minutesOf(s), key: groupKey(s), joint: Boolean(mate) && wasWith(s, mate),
   }));
-  const data = yearRecap(year, of(uid, partner?.id), partner ? of(partner.id, uid) : [], partner?.display_name);
+  const data = yearRecap(year, of(uid, partner?.id), partner ? of(partner.id, uid) : [], partner?.display_name,
+    { mine: old, theirs: histOf(partner?.id), joint: [...(old?.joint[partner?.id] || []), ...(histOf(partner?.id)?.joint[uid] || [])] });
   if (!data) return;
-  recap = { pages: recapPages(data, nameOf(uid), { esc, fmtDur }), i: 0 };
+  recap = { pages: recapPages(data, nameOf(uid), { esc, fmtDur, own, links: !old }), i: 0 };
   $sheet.classList.add('open');
   $sheet.innerHTML = recapView(recap.pages, 0);
 }
@@ -1842,8 +1873,8 @@ function writeCache() {
   clearTimeout(cacheTimer);
   cacheTimer = null;
   if (api.demo || !state.user) return;
-  const { profiles, people, sessions, reactions, comments, avatars } = state;
-  try { localStorage.setItem(CACHE, JSON.stringify({ user: state.user.id, profiles, people, sessions, reactions, comments, avatars })); } catch { /* Speicher voll: dann ohne */ }
+  const { profiles, people, histories, sessions, reactions, comments, avatars } = state;
+  try { localStorage.setItem(CACHE, JSON.stringify({ user: state.user.id, profiles, people, histories, sessions, reactions, comments, avatars })); } catch { /* Speicher voll: dann ohne */ }
 }
 // Gesammelt schreiben, damit es kein Antippen ausbremst
 function saveCache() { clearTimeout(cacheTimer); cacheTimer = setTimeout(writeCache, 500); }
@@ -1852,7 +1883,7 @@ function loadCache() {
   try {
     const c = JSON.parse(localStorage.getItem(CACHE));
     if (!c || c.user !== state.user.id || !c.profiles.length) return false;
-    Object.assign(state, { profiles: c.profiles, people: c.people || [], sessions: c.sessions, reactions: c.reactions || [], comments: c.comments || [], avatars: c.avatars || {} });
+    Object.assign(state, { profiles: c.profiles, people: c.people || [], histories: c.histories || {}, sessions: c.sessions, reactions: c.reactions || [], comments: c.comments || [], avatars: c.avatars || {} });
     return true;
   } catch { return false; }
 }
@@ -1860,7 +1891,7 @@ function signedOut() {
   clearTimeout(cacheTimer);
   try { localStorage.removeItem(CACHE); } catch { /* egal */ }
   photos.clear();
-  Object.assign(state, { user: null, profiles: [], people: [], signup: false, sessions: [], reactions: [], comments: [], avatars: {}, tab: 'home', feedCount: FEED_FIRST, loadError: null, statsAnchor: null, pages: [] });
+  Object.assign(state, { user: null, profiles: [], people: [], histories: {}, signup: false, sessions: [], reactions: [], comments: [], avatars: {}, tab: 'home', feedCount: FEED_FIRST, loadError: null, statsAnchor: null, pages: [] });
   state.rev++;
   if ($sheet.classList.contains('open')) closeSheet();
   render();
@@ -1877,6 +1908,9 @@ function dropSession(id) {
 }
 
 // Reaktionen und Kommentare sind Beiwerk: klappt das Laden nicht, bleibt der letzte Stand stehen
+async function loadHistories() {
+  try { return (await api.histories()) || {}; } catch (e) { console.warn('Frühere Zahlen nicht geladen', e); return state.histories; }
+}
 async function loadSocial() {
   try { return await api.listSocial(); } catch (e) { console.warn('Reaktionen und Kommentare nicht geladen', e); return {}; }
 }
@@ -1900,10 +1934,10 @@ async function load() {
   const user = state.user;
   try {
     const since = '2000-01-01T00:00:00Z'; // alle Sessions (für Statistik früherer Monate und Jahre)
-    let rev, profiles, sessions, social, people;
+    let rev, profiles, sessions, social, people, histories;
     do { // währenddessen etwas gespeichert? Dann ist die Antwort veraltet
       rev = state.rev;
-      [profiles, sessions, social, people] = await Promise.all([api.getProfiles(), api.listSessions(since), loadSocial(), loadPeople()]);
+      [profiles, sessions, social, people, histories] = await Promise.all([api.getProfiles(), api.listSessions(since), loadSocial(), loadPeople(), loadHistories()]);
       if (state.user !== user) return;
     } while (rev !== state.rev);
     const fresh = {
@@ -1913,6 +1947,10 @@ async function load() {
       people: keepSame(state.people, people, (x) => x.id),
       comments: keepSame(state.comments, social.comments || state.comments, (x) => x.id),
     };
+    if (JSON.stringify(histories) !== JSON.stringify(state.histories)) {
+      fresh.histories = histories;
+      if (fresh.sessions === state.sessions) fresh.sessions = [...fresh.sessions]; // Zwischenergebnisse hängen an dieser Liste
+    }
     if (Object.keys(fresh).some((k) => fresh[k] !== state[k])) saveCache();
     Object.assign(state, fresh, { loadError: null });
   } catch (e) {
