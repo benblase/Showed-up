@@ -796,7 +796,7 @@ function sessionSheet(mode, id, day) {
   const d = mode === 'edit' ? src.details || {} : {};
   const sport = src ? src.sport : null; // beim Nachtragen zuerst wählen
   form = {
-    mode, session: src, photo: null, previewUrl: null, sport, workout: [...(d.workout || [])], variant: d.variant || null,
+    mode, session: src, photo: null, previewUrl: null, sport, workout: [...(d.workout || [])], variant: d.variant || null, added: { workout: [], variant: [] },
     start, dur: Math.min(24 * 60 - 1, dur), noClock: Boolean(d.no_clock), days, with: [...(d.with || [])], companions: companionsOf(uid),
     km: mode === 'edit' ? Number(d.distance_km) || 0 : lastKm(sport),
     steps: Math.max(MIN_STEPS, stepsOf({ details: d })),
@@ -858,7 +858,7 @@ function renderSportPick(open) {
   document.getElementById('form-rest').hidden = !sp;
 }
 function pickSport(id) {
-  if (form.sport !== id) { form.sport = id; form.variant = null; form.workout = []; form.km = lastKm(id); }
+  if (form.sport !== id) { form.sport = id; form.variant = null; form.workout = []; form.added = { workout: [], variant: [] }; form.km = lastKm(id); }
   closeWheels();
   renderSportPick(false);
   renderSportFields();
@@ -880,8 +880,11 @@ function renderWithChips() {
   const box = document.getElementById('with-chips');
   if (!box) return;
   box.innerHTML = form.companions.map((n) => `<button type="button" class="chip ${form.with.includes(n) ? 'on' : ''}" data-action="chip" data-group="with" data-value="${esc(n)}">${esc(n)}</button>`).join('')
-    + `<span class="chip chip-add" data-v="+ Person"><input name="with_new" size="1" maxlength="30" placeholder="+ Person" aria-label="Person hinzufügen" autocomplete="off" enterkeyhint="done"></span>`;
+    + addChip('with', '+ Person', 'Person hinzufügen');
 }
+// Eingabefeld in Chip-Form am Ende einer Auswahl
+const addChip = (group, text, label) => `<span class="chip chip-add" data-v="${text}"><input name="${group}_new" size="1" maxlength="30" placeholder="${text}" aria-label="${label}" autocomplete="off" enterkeyhint="done"></span>`;
+const ADD = { with_new: addWith, workout_new: () => addOwn('workout'), variant_new: () => addOwn('variant') };
 function addWith() {
   const input = $sheet.querySelector('input[name=with_new]');
   const n = input?.value.trim();
@@ -889,6 +892,29 @@ function addWith() {
   if (!form.companions.includes(n)) form.companions.push(n);
   if (!form.with.includes(n)) form.with.push(n);
   renderWithChips();
+}
+
+// Auswahl für Training oder Art: feste Einträge, dazu eigene aus früheren Sessions dieser Sportart
+function optionsOf(group) {
+  const out = [...(group === 'workout' ? WORKOUTS : sportById(form.sport).variants)];
+  const own = state.sessions.filter((s) => s.user_id === state.user.id && s.sport === form.sport).flatMap((s) => s.details?.[group] || []);
+  for (const v of [...own.reverse(), ...form.added[group], ...[form[group] || []].flat()]) if (!out.includes(v)) out.push(v); // neue hinten
+  return out;
+}
+function renderOptions(group) {
+  const on = [form[group] || []].flat();
+  document.getElementById(`${group}-chips`).innerHTML = optionsOf(group).map((v) =>
+    `<button type="button" class="chip ${on.includes(v) ? 'on' : ''}" data-action="chip" data-group="${group}" data-value="${esc(v)}">${esc(v)}</button>`).join('')
+    + addChip(group, '+ Eigenes', group === 'workout' ? 'Eigenes Training hinzufügen' : 'Eigene Art hinzufügen');
+}
+function addOwn(group) {
+  const text = $sheet.querySelector(`input[name=${group}_new]`)?.value.trim().replace(/\s+/g, ' ');
+  if (!text) return;
+  let v = optionsOf(group).find((x) => x.toLowerCase() === text.toLowerCase()); // „push“ ist Push
+  if (!v) { v = text[0].toUpperCase() + text.slice(1); form.added[group].push(v); }
+  if (group === 'variant') form.variant = v;
+  else if (!form.workout.includes(v)) form.workout.push(v);
+  renderOptions(group);
 }
 
 // Letzte Distanz dieser Sportart als Vorschlag
@@ -1001,16 +1027,9 @@ function renderSportFields() {
     sp.fields.includes('distance') ? wheelRow('km', 'Distanz') : '',
     sp.fields.includes('steps') ? wheelRow('steps', 'Schritte') : '',
   ].join('');
-  let html = '';
-  if (sp.fields.includes('variant')) {
-    html += `<div class="field-label">Art</div><div class="chips">${sp.variants.map((v) =>
-      `<button type="button" class="chip ${form.variant === v ? 'on' : ''}" data-action="chip" data-group="variant" data-value="${esc(v)}">${esc(v)}</button>`).join('')}</div>`;
-  }
-  if (sp.fields.includes('workout')) {
-    html += `<div class="field-label">Training</div><div class="chips">${WORKOUTS.map((w) =>
-      `<button type="button" class="chip ${form.workout.includes(w) ? 'on' : ''}" data-action="chip" data-group="workout" data-value="${esc(w)}">${esc(w)}</button>`).join('')}</div>`;
-  }
-  box.innerHTML = html;
+  const groups = ['variant', 'workout'].filter((g) => sp.fields.includes(g));
+  box.innerHTML = groups.map((g) => `<div class="field-label">${g === 'workout' ? 'Training' : 'Art'}</div><div class="chips" id="${g}-chips"></div>`).join('');
+  groups.forEach(renderOptions);
   updateWheelLabels();
 }
 
@@ -1028,7 +1047,7 @@ function showFormError(msg) {
 }
 
 async function saveSession(f) {
-  addWith(); // getippter, noch nicht bestätigter Name
+  Object.values(ADD).forEach((add) => add()); // Getipptes, das noch nicht bestätigt ist
   const sp = sportById(form.sport);
   let start = form.start;
   if (sp.noTime) { // nur der Tag zählt: 12 Uhr als Platzhalter, heute höchstens jetzt
@@ -1307,7 +1326,7 @@ async function onAction(el, x) {
       el.classList.toggle('on');
     } else {
       form[group] = form[group] === value ? null : value;
-      el.parentElement.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c.dataset.value === form[group]));
+      renderOptions(group);
     }
     return;
   }
@@ -1367,12 +1386,13 @@ for (const root of [$app, $sheet]) {
   });
   root.addEventListener('submit', (e) => {
     e.preventDefault();
-    if (document.activeElement?.name === 'with_new') { addWith(); return; }
+    const add = ADD[document.activeElement?.name];
+    if (add) { add(); return; }
     onSubmit(e.target);
   });
 }
 $sheet.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && e.target.name === 'with_new') { e.preventDefault(); addWith(); }
+  if (e.key === 'Enter' && ADD[e.target.name]) { e.preventDefault(); ADD[e.target.name](); }
 });
 $app.addEventListener('change', (e) => {
   const file = e.target.dataset.action === 'pick-avatar' && e.target.files?.[0];
@@ -1380,7 +1400,7 @@ $app.addEventListener('change', (e) => {
 });
 // Eingabe wächst mit dem Namen
 $sheet.addEventListener('input', (e) => {
-  if (e.target.name === 'with_new') e.target.parentElement.dataset.v = e.target.value || e.target.placeholder;
+  if (ADD[e.target.name]) e.target.parentElement.dataset.v = e.target.value || e.target.placeholder;
 });
 // iOS lässt die Seite nach dem Schließen der Tastatur manchmal verschoben stehen
 document.addEventListener('focusout', () => setTimeout(() => {
