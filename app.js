@@ -280,6 +280,7 @@ function homeView() {
         ${weekStrip(ws)}
       </div>
       ${checkin}
+      <button class="btn ghost block" data-action="manual">Training nachtragen</button>
     </section>
     ${livePills()}
     ${monthsCard(uid)}`;
