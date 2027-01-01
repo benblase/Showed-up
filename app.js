@@ -1,10 +1,10 @@
-import { createSupabaseApi } from './api.js?v=38';
-import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=38';
-import { ICON, sportIcon } from './icons.js?v=38';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=38';
-import { createPhotos } from './photos.js?v=38';
+import { createSupabaseApi } from './api.js?v=40';
+import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=40';
+import { ICON, sportIcon } from './icons.js?v=40';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=40';
+import { createPhotos } from './photos.js?v=40';
 
-const VERSION = '1.16.1';
+const VERSION = '1.16.3';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -19,8 +19,9 @@ const photos = createPhotos((paths) => {
   const at = all.indexOf(paths[paths.length - 1]);
   return api.photoUrls([...new Set([...paths, ...(at < 0 ? [] : all.slice(at + 1, at + 31))])]);
 });
-const FEED_FIRST = 10; // so viele Karten zeichnet der Feed zuerst, beim Scrollen kommen FEED_MORE dazu
-const FEED_MORE = 20;
+const FEED_FIRST = 10; // so viele Karten zeichnet der Feed zuerst
+const FEED_MORE = 10; // so viele kommen beim Scrollen jeweils dazu, FEED_AHEAD Pixel bevor das Ende in Sicht ist
+const FEED_AHEAD = 7000;
 
 const state = {
   ready: false, user: null, profiles: [], people: [], signup: false, sessions: [], reactions: [], comments: [], avatars: {}, rev: 0,
@@ -585,7 +586,7 @@ function feedItems(from = 0) {
     if (k !== lastDay) { items.push([k, `<h3 class="day-head">${dayLabel(k)}</h3>`]); lastDay = k; }
     items.push([s.id, postCard(s)]);
   }
-  if (ended.length > state.feedCount) items.push(['more', '<button class="btn ghost block" data-action="feed-more">Ältere anzeigen</button>']);
+  if (ended.length > state.feedCount) items.push(['more', '<div class="feed-end"></div>']);
   return items;
 }
 // Nur neue und geänderte Karten anfassen, alle anderen bleiben samt Foto stehen
@@ -621,14 +622,14 @@ function drawFeed(box) {
 }
 // Ältere Karten kommen von selbst dazu, bevor das Ende in Sicht ist
 let moreWatcher = null;
-function watchMore(button) {
-  const root = button.closest('.scroll');
+function watchMore(end) {
+  const root = end.closest('.scroll');
   if (moreWatcher?.root !== root) {
     moreWatcher?.disconnect();
-    moreWatcher = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) feedMore(); }, { root, rootMargin: '3000px 0px' });
+    moreWatcher = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) feedMore(); }, { root, rootMargin: `${FEED_AHEAD}px 0px` });
   }
-  moreWatcher.unobserve(button); // neu ansetzen, damit es sich auch meldet, wenn der Knopf noch in der Nähe ist
-  moreWatcher.observe(button);
+  moreWatcher.unobserve(end); // neu ansetzen, damit es sich auch meldet, wenn das Ende noch in der Nähe ist
+  moreWatcher.observe(end);
 }
 function feedMore() {
   const box = stage()?.querySelector('.feed');
@@ -2032,7 +2033,6 @@ async function onAction(el, x) {
     if (post) stage().scrollTop = post.offsetTop - stage().querySelector('.top').offsetHeight - 8;
     return;
   }
-  if (a === 'feed-more') { feedMore(); return; }
   if (a === 'finish') { sessionSheet('finish'); return; }
   if (a === 'manual') { if (!swipe) sessionSheet('manual', null, el.dataset.day); return; }
   if (a === 'stats-at') { // Woche, Monat oder Jahr in der Statistik öffnen

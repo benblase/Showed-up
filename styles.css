@@ -1,6 +1,6 @@
 /* Showed Up · Tanne, Limette, Weiß
    Tanne (--accent) für Aktivität und Aktionen, Limette (--pop) nur als Glanzpunkt. Alle Farben stehen hier oben. */
-@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=38) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=40) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
 :root {
   --bg: #f4f4f2;
   --surface: #ffffff;
@@ -266,6 +266,7 @@ button.metric:active, .flame:active { opacity: 0.55; }
 /* Feed */
 .day-head { font-size: 0.95rem; font-weight: 700; color: var(--ink-2); margin: 20px 4px 10px; }
 .post { background: var(--surface); overflow: hidden; margin: 0 -16px 10px; contain: content; }
+.feed-end { height: 1px; }
 .list .post { margin: 0 0 12px; }
 .tab-feed { padding-top: 4px; }
 .tab-feed .live-banner { margin-top: 12px; }
