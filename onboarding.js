@@ -7,6 +7,8 @@ import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, sportById } fro
 const KEY = 'showedup-onboarding'; // Zwischenstand, falls die Seite neu lädt
 const STEPS = ['age', 'goal', 'sports', 'friends', 'guide'];
 const SUGGESTED = 9;
+const COMMON = [...DEFAULT_FAVORITES, 'yoga', 'hiit', 'hike', 'walk']; // solange es noch zu wenige Leute für echte Vorschläge gibt
+const suggest = (ids) => [...new Set([...ids, ...COMMON])].filter((x) => sportById(x).id === x).slice(0, SUGGESTED);
 export const AGE_MIN = 10;
 export const AGE_MAX = 99;
 
@@ -20,10 +22,10 @@ export function createOnboarding({ esc, letter, me, people, popular, rerender, t
     if (ob?.id === id) return;
     let old = null;
     try { old = JSON.parse(sessionStorage.getItem(KEY)); } catch { /* neu anfangen */ }
-    ob = old?.id === id ? old : { id, step: 0, age: '', goal: me().weekly_goal || 3, sports: [], top: DEFAULT_FAVORITES, open: null };
+    ob = old?.id === id ? old : { id, step: 0, age: '', goal: me().weekly_goal || 3, sports: [], top: suggest([]), open: null };
     popular().then((ids) => {
       if (ob?.id !== id) return;
-      const top = [...new Set([...ids, ...DEFAULT_FAVORITES, ...SPORTS.map((s) => s.id)])].filter((x) => sportById(x).id === x && x !== 'other').slice(0, SUGGESTED);
+      const top = suggest(ids);
       if (top.join() === ob.top.join()) return;
       ob.top = top;
       if (STEPS[ob.step] !== 'sports') rerender(); // nichts unter dem Finger verschieben
@@ -42,11 +44,11 @@ export function createOnboarding({ esc, letter, me, people, popular, rerender, t
     sports: () => `<h1>Was trainierst du?</h1>
       <h3 class="section">Beliebt</h3>${tiles(ob.top.map(sportById))}
       <h3 class="section">Alle Sportarten</h3>
-      <div class="onb-groups">${SPORT_GROUPS.map((g) => {
+      <div class="sport-groups">${SPORT_GROUPS.map((g) => {
     const list = SPORTS.filter((s) => s.group === g.id);
     const n = list.filter((s) => ob.sports.includes(s.id)).length;
     const open = ob.open === g.id;
-    return list.length ? `<button type="button" class="onb-group" data-action="onb-group" data-id="${g.id}" aria-expanded="${open}"><span>${esc(g.label)}</span>${n ? `<em>${n}</em>` : ''}${ICON.down}</button>${open ? tiles(list) : ''}` : '';
+    return list.length ? `<button type="button" class="sport-group ${open ? 'open' : ''}" data-action="onb-group" data-id="${g.id}" aria-expanded="${open}"><i>${sportIcon(list[0].id)}</i><b>${esc(g.label)}</b>${n ? `<em>${n}</em>` : ''}${ICON.down}</button>${open ? tiles(list) : ''}` : '';
   }).join('')}</div>`,
     friends() {
       const all = people();

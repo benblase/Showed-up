@@ -593,14 +593,7 @@ input.onb-age { width: 150px; margin: 24px auto 0; padding: 12px; text-align: ce
 .onb-goal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 7px; margin-top: 30px; }
 .onb-goal button { border: 0; border-radius: 16px; background: var(--surface); min-height: 64px; padding: 0; font-family: var(--display); font-size: 1.4rem; font-weight: 800; }
 .onb-goal button.on { background: var(--accent); color: #fff; }
-.onb-groups { background: var(--surface); border-radius: var(--radius); padding: 0 16px; }
-.onb-group { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 54px; border: 0; background: none; padding: 0; text-align: left; font-weight: 600; }
-.onb-groups > * + .onb-group { border-top: 1px solid var(--line); }
-.onb-group span { flex: 1; }
-.onb-group em { min-width: 24px; height: 24px; border-radius: 999px; background: var(--accent); color: #fff; font: 700 0.8rem/24px var(--display); text-align: center; }
-.onb-group svg { width: 18px; height: 18px; color: var(--muted); transition: transform 0.2s; }
-.onb-group[aria-expanded="true"] svg { transform: rotate(180deg); }
-.onb-groups .sport-tile:not(.on) { background: var(--surface-2); }
+.sport-group em { min-width: 24px; height: 24px; border-radius: 999px; background: var(--accent); color: #fff; font: 700 0.8rem/24px var(--display); text-align: center; }
 .onb .row[hidden] { display: none; }
 .onb .search { margin-bottom: 12px; }
 .onb-done svg { color: var(--accent); width: 20px; height: 20px; }
