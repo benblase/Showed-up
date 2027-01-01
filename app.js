@@ -1,8 +1,8 @@
-import { createSupabaseApi } from './api.js?v=34';
-import { createDemoApi } from './demo-api.js?v=34';
-import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=34';
-import { ICON, sportIcon } from './icons.js?v=34';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=34';
+import { createSupabaseApi } from './api.js?v=35';
+import { createDemoApi } from './demo-api.js?v=35';
+import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=35';
+import { ICON, sportIcon } from './icons.js?v=35';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=35';
 
 const VERSION = '1.14.2';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
@@ -717,7 +717,7 @@ function weeksCard(uid) {
 }
 
 function statsView() {
-  const uid = state.user.id;
+  const uid = who();
   const now = new Date();
   const range = period().statsRange || 'month';
   // Rekorde über alle geladenen Sessions
