@@ -226,6 +226,8 @@ button.metric:active, .flame:active { opacity: 0.55; }
 .tab-feed { padding-top: 4px; }
 .tab-feed .live-pill { margin-top: 12px; }
 .post-sport { display: flex; align-items: center; gap: 10px; margin: 0; padding: 2px 16px 14px; font-family: var(--display); font-weight: 800; font-size: 1.2rem; line-height: 1.2; }
+.post-title { margin: 0; padding: 2px 16px 6px; font-family: var(--display); font-weight: 800; font-size: 1.35rem; line-height: 1.2; overflow-wrap: anywhere; }
+.post-title + .post-sport { font-size: 1rem; }
 .post-round { display: flex; align-items: center; gap: 8px; padding: 16px 16px 0; }
 .post-round b { font-family: var(--display); font-size: 1.6rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .post-round span { background: var(--surface-2); color: var(--ink-2); font-size: 0.8rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; }
