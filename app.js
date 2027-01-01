@@ -1,10 +1,10 @@
-import { createSupabaseApi } from './api.js?v=42';
-import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=42';
-import { ICON, sportIcon } from './icons.js?v=42';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=42';
-import { createPhotos } from './photos.js?v=42';
+import { createSupabaseApi } from './api.js?v=43';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=43';
+import { ICON, sportIcon } from './icons.js?v=43';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=43';
+import { createPhotos } from './photos.js?v=43';
 
-const VERSION = '1.17.1';
+const VERSION = '1.17.2';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
