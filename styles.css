@@ -286,7 +286,8 @@ button.metric:active, .flame:active { opacity: 0.55; }
 .menu button + button { border-top: 1px solid var(--line); }
 .menu button:active { background: var(--surface-2); }
 .menu .danger { color: var(--danger); }
-.post-photo { width: 100%; aspect-ratio: 4 / 5; background: var(--surface-2); contain: strict; }
+.post-photo { position: relative; aspect-ratio: 4 / 5; overflow: hidden; background: var(--surface-2); contain: content; }
+.post-photo > img { position: absolute; inset: 0; }
 .post-body { padding: 14px 16px 18px; }
 .post-sport + .post-body { padding-top: 0; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
