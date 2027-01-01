@@ -1,10 +1,10 @@
-import { createSupabaseApi } from './api.js?v=33';
-import { createDemoApi } from './demo-api.js?v=33';
-import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=33';
-import { ICON, sportIcon } from './icons.js?v=33';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=33';
+import { createSupabaseApi } from './api.js?v=34';
+import { createDemoApi } from './demo-api.js?v=34';
+import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=34';
+import { ICON, sportIcon } from './icons.js?v=34';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=34';
 
-const VERSION = '1.14.0';
+const VERSION = '1.14.1';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -712,7 +712,7 @@ function weeksCard(uid) {
 }
 
 function statsView() {
-  const uid = state.user.id;
+  const uid = who();
   const now = new Date();
   const range = period().statsRange || 'month';
   // Rekorde über alle geladenen Sessions
