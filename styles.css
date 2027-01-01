@@ -1,6 +1,6 @@
 /* Showed Up · Tanne, Limette, Weiß
    Tanne (--accent) für Aktivität und Aktionen, Limette (--pop) nur als Glanzpunkt. Alle Farben stehen hier oben. */
-@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=34) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=35) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
 :root {
   --bg: #f4f4f2;
   --surface: #ffffff;
@@ -12,7 +12,7 @@
   --muted: #696e6b;
   --accent: #1b6a4e;
   --accent-light: #9dbdae;
-  --bar: #86c3a3;
+  --bar: #519c7b;
   --accent-soft: #e0eee4;
   --pop: #c5f04a;
   --on-pop: #10201a;
@@ -107,7 +107,7 @@ svg { width: 22px; height: 22px; fill: currentColor; flex: none; }
 .metric.huge b { font-stretch: 125%; font-weight: 800; font-size: 4rem; line-height: 0.95; letter-spacing: -0.03em; }
 button.metric:active, .flame:active { opacity: 0.55; }
 .metrics { display: flex; flex-wrap: wrap; gap: 10px 26px; }
-.tiles { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 16px 12px; border-top: 1px solid var(--line); margin-top: 18px; padding-top: 16px; }
+.tiles { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 16px 12px; margin-top: 24px; }
 .sicon { width: 38px; height: 38px; border-radius: 50%; background: var(--surface-2); display: grid; place-items: center; flex: none; }
 
 /* Avatar + Live */
@@ -122,7 +122,18 @@ button.metric:active, .flame:active { opacity: 0.55; }
 .avatar.guest { background: var(--muted); }
 .photo-card .avatars .avatar { box-shadow: none; }
 .avatar.sm { width: 26px; height: 26px; font-size: 0.75rem; }
-.live-pill { width: 100%; border: 0; text-align: left; display: flex; align-items: center; gap: 10px; background: var(--surface); border-radius: 16px; padding: 10px 14px; margin: 0 0 12px; font-size: 0.92rem; font-weight: 600; }
+/* Wer gerade trainiert */
+.live-banner { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; text-align: left; background: var(--accent); color: #fff; border-radius: var(--radius); padding: 14px 16px; margin: 0 0 12px; }
+.live-banner:active { opacity: 0.85; }
+.live-banner .avatar { width: 46px; height: 46px; font-size: 1.15rem; box-shadow: 0 0 0 2px var(--accent), 0 0 0 4px var(--pop); }
+.lb-who { flex: 1; display: grid; gap: 3px; }
+.lb-who b { font-family: var(--display); font-weight: 800; font-size: 1.1rem; line-height: 1.15; overflow-wrap: anywhere; }
+.lb-who > span { display: flex; align-items: center; gap: 5px; font-size: 0.88rem; font-weight: 600; color: #d3e6dc; }
+.lb-who svg { width: 18px; height: 18px; }
+.lb-time { flex: none; display: grid; justify-items: end; gap: 2px; }
+.lb-time em { display: flex; align-items: center; gap: 6px; font-style: normal; font-size: 0.78rem; font-weight: 700; color: var(--pop); }
+.lb-time em::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--pop); --c: var(--pop); animation: pulse 1.6s infinite; }
+.lb-time .timer { font-family: var(--display); font-stretch: 112%; font-weight: 800; font-size: 1.55rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--accent)); margin-left: auto; animation: pulse 1.6s infinite; flex: none; }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--c, transparent) 55%, transparent); } 70%, 100% { box-shadow: 0 0 0 9px transparent; } }
 
@@ -151,9 +162,9 @@ button.metric:active, .flame:active { opacity: 0.55; }
 .sd.today.free i { box-shadow: inset 0 0 0 2px var(--accent); }
 .sd em { position: absolute; top: 28px; right: 1px; width: 12px; height: 12px; border-radius: 50%; background: var(--pop); border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--accent); }
 .checkin { margin: 0; }
-.live-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--ink); color: #fff; border-radius: var(--radius); padding: 14px 16px; }
+.live-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--accent); color: #fff; border-radius: var(--radius); padding: 14px 16px; }
 .live-card > button:first-child { display: grid; flex: 1; border: 0; background: none; padding: 0; text-align: left; }
-.live-card button > span { font-size: 0.9rem; font-weight: 600; color: #b9bdba; }
+.live-card button > span { font-size: 0.9rem; font-weight: 600; color: #d3e6dc; }
 .live-card .btn { background: var(--pop); color: var(--on-pop); }
 .live-card b { font-family: var(--display); font-stretch: 115%; font-size: 1.9rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
 
@@ -169,7 +180,7 @@ button.metric:active, .flame:active { opacity: 0.55; }
 /* Jahr und die letzten Monate */
 .months { display: grid; gap: 4px; }
 .months .metric { margin-bottom: 12px; }
-.mrow { display: grid; grid-template-columns: 1fr auto; gap: 9px; width: 100%; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; padding: 13px 0 11px; }
+.mrow { display: grid; grid-template-columns: 1fr auto; gap: 9px; width: 100%; border: 0; background: none; text-align: left; padding: 11px 0; }
 .mrow:last-child { padding-bottom: 0; }
 .mrow:active { opacity: 0.55; }
 .mrow > span, .mrow > b { font-weight: 700; font-size: 0.95rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
@@ -192,20 +203,18 @@ button.metric:active, .flame:active { opacity: 0.55; }
 .trains > span { display: inline-flex; align-items: center; gap: 4px; }
 .trains svg { width: 17px; height: 17px; }
 .crew .row { justify-content: flex-start; gap: 10px; }
-.crew .row > .face { position: relative; flex: none; }
-.crew .face .pulse { position: absolute; right: -1px; bottom: -1px; width: 12px; height: 12px; border: 2px solid var(--surface); }
 .crew .row > .crew-name { flex: 1; font-weight: 600; overflow-wrap: anywhere; }
-.crew .row small { color: var(--c); font-size: 0.84rem; font-weight: 600; white-space: nowrap; }
 .crew .row > .wdots { display: flex; flex: none; gap: 5px; }
 .wdots i.active { background: var(--c); box-shadow: none; }
+.crew .row > .avatar { font-weight: 800; font-size: 0.95rem; color: #fff; }
 .crew .row b { min-width: 32px; text-align: right; font-size: 1rem; }
 
 /* Profilseite einer Person */
 .person-link { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; }
 .person-link:active { opacity: 0.55; }
 .avatars .person-link + .person-link { margin-left: -10px; }
-.live-now { display: flex; align-items: center; gap: 12px; background: var(--surface); border-radius: 999px; padding: 8px 16px; }
-.live-now .trains { font-size: 0.95rem; }
+.live-now { display: flex; align-items: center; gap: 12px; background: var(--accent); border-radius: 999px; padding: 9px 18px; --c: var(--pop); }
+.live-now .trains { font-size: 0.95rem; color: #fff; }
 .trio { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 12px; }
 
 /* Laufende Session hinter Check-in */
@@ -256,7 +265,7 @@ button.metric:active, .flame:active { opacity: 0.55; }
 .post { background: var(--surface); overflow: hidden; margin: 0 -16px 10px; }
 .list .post { margin: 0 0 12px; }
 .tab-feed { padding-top: 4px; }
-.tab-feed .live-pill { margin-top: 12px; }
+.tab-feed .live-banner { margin-top: 12px; }
 .post-sport { display: flex; align-items: center; gap: 10px; margin: 0; padding: 2px 16px 14px; font-family: var(--display); font-weight: 800; font-size: 1.2rem; line-height: 1.2; }
 .post-title { margin: 0; padding: 2px 16px 6px; font-family: var(--display); font-weight: 800; font-size: 1.35rem; line-height: 1.2; overflow-wrap: anywhere; }
 .post-title + .post-sport { font-size: 1rem; }
