@@ -4,8 +4,8 @@ import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js';
 import { ICON, sportIcon } from './icons.js';
 
 const VERSION = '1.6.0';
-const ME_COLOR = '#F04A00';
-const OTHER_COLORS = ['#1D6FD1', '#0F8A6D', '#8A5A00'];
+const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
+const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 
 const cfg = window.SHOWED_UP_CONFIG || {};
@@ -218,8 +218,7 @@ const dec1 = (n) => (Math.round(n * 10) / 10).toFixed(1).replace('.', ',');
 const livePills = () => state.profiles.filter((p) => p.id !== state.user.id && activeOf(p.id)).map((p) =>
   `<div class="live-pill" style="--c:${colorOf(p.id)}">${avatar(p.id, 'sm')}${esc(p.display_name)} trainiert seit ${fmtTime(activeOf(p.id).started_at)} Uhr<span class="pulse"></span></div>`).join('');
 
-// Alles, was an einem Tag war: { 'JJJJ-MM-TT': { n, mins, sport, strong } }
-// strong = ab einer Stunde Training (20.000 Schritte zählen dazu). Fehlt die Dauer, bleibt der Tag einfach "aktiv".
+// Alles, was an einem Tag war: { 'JJJJ-MM-TT': { n, mins, sport } }
 const dayCache = new WeakMap();
 function daysOf(uid) {
   let byUser = dayCache.get(state.sessions);
@@ -228,17 +227,16 @@ function daysOf(uid) {
   const out = {};
   for (const s of state.sessions) {
     if (s.user_id !== uid) continue;
-    const d = (out[whenOf(s).day] ||= { keys: new Set(), mins: 0, sport: null, top: -1, steps: 0 });
+    const d = (out[whenOf(s).day] ||= { keys: new Set(), mins: 0, sport: null, top: -1 });
     const mins = minutesOf(s);
     d.keys.add(groupKey(s));
     d.mins += mins;
-    d.steps += stepsOf(s);
     if (mins >= d.top) { d.top = mins; d.sport = s.sport; } // Icon: die längste Session des Tages
   }
-  for (const d of Object.values(out)) { d.n = d.keys.size; d.strong = d.mins >= 60 || d.steps >= MIN_STEPS; }
+  for (const d of Object.values(out)) { d.n = d.keys.size; }
   return (byUser[uid] = out);
 }
-const dayClass = (d, date) => (d ? (d.strong ? 'strong' : 'active') : date > new Date() ? 'future' : 'free');
+const dayClass = (d, date) => (d ? 'active' : date > new Date() ? 'future' : 'free');
 // Tippen auf einen Tag: Sessions ansehen, leeren Tag nachtragen
 function dayAttrs(date, d) {
   const k = dayKey(date);
@@ -310,10 +308,8 @@ function monthsCard(uid) {
       ${lastYear ? `<button class="metric" data-action="stats-at" data-range="year" data-at="${y - 1}-01-01"><span>${y - 1}</span><b>${lastYear}</b></button>` : ''}
     </div>
     ${rows}
-    ${legend()}
   </section>`;
 }
-const legend = () => '<div class="legend"><span><i class="free"></i>frei</span><span><i class="active"></i>aktiv</span><span><i class="strong"></i>ab 1h</span></div>';
 
 // Feed: Fotos von euch beiden, neueste zuerst
 function feedView() {
@@ -416,25 +412,25 @@ function statsPage(range, anchor) {
   if (range === 'week') {
     const perDay = nums(7).map((_, i) => ({ date: addDays(from, i), d: dayMap[dayKey(addDays(from, i))] }));
     chart = weekStrip(from) + (perDay.some((x) => x.d?.mins) ? barChart(perDay.map((x) => ({
-      v: x.d?.mins || 0, text: x.d?.mins ? fmtDur(x.d.mins).replace(' ', '<br>') : '', label: '', strong: x.d?.strong, attrs: x.d ? dayAttrs(x.date, x.d) : 'disabled',
+      v: x.d?.mins || 0, text: x.d?.mins ? fmtDur(x.d.mins).replace(' ', '<br>') : '', label: '', attrs: x.d ? dayAttrs(x.date, x.d) : 'disabled',
     })), 90) : '');
   } else if (range === 'month') {
     const blanks = nums((from.getDay() + 6) % 7).map(() => '<span></span>').join('');
     const cells = nums(new Date(y, from.getMonth() + 1, 0).getDate()).map((_, i) => {
       const date = new Date(y, from.getMonth(), i + 1);
       const d = dayMap[dayKey(date)];
-      return `<button class="cd ${dayClass(d, date)} ${dayKey(date) === dayKey(now) ? 'today' : ''}" ${dayAttrs(date, d)}><i>${i + 1}</i></button>`;
+      return `<button class="cd ${dayClass(d, date)} ${dayKey(date) === dayKey(now) ? 'today' : ''}" ${dayAttrs(date, d)}><i>${d ? sportIcon(d.sport) : ''}</i><span>${i + 1}</span>${d?.n > 1 ? '<em></em>' : ''}</button>`;
     }).join('');
-    chart = `<div class="cal"><div class="cal-head">${WD.map((w) => `<span>${w}</span>`).join('')}</div><div class="cal-grid">${blanks}${cells}</div></div>${legend()}`;
+    chart = `<div class="cal"><div class="cal-head">${WD.map((w) => `<span>${w}</span>`).join('')}</div><div class="cal-grid">${blanks}${cells}</div></div>`;
   } else {
     chart = barChart(nums(12).map((_, m) => {
       const at = new Date(y, m, 1);
       const v = daysShowed(uid, at, new Date(y, m + 1, 1)).size;
-      return { v, text: v || '', label: 'JFMAMJJASOND'[m], count: true, attrs: v ? `data-action="stats-at" data-range="month" data-at="${dayKey(at)}" aria-label="${at.toLocaleDateString('de-DE', { month: 'long' })}, ${v} aktive Tage"` : 'disabled' };
+      return { v, text: v || '', label: 'JFMAMJJASOND'[m], attrs: v ? `data-action="stats-at" data-range="month" data-at="${dayKey(at)}" aria-label="${at.toLocaleDateString('de-DE', { month: 'long' })}, ${v} aktive Tage"` : 'disabled' };
     }), 31) + `<div class="yr-grid">${nums(12).map((_, m) => `<div class="yr-row"><span>${'JFMAMJJASOND'[m]}</span><div class="dots">${nums(new Date(y, m + 1, 0).getDate()).map((__, d) => {
       const date = new Date(y, m, d + 1);
       return `<i class="${dayClass(dayMap[dayKey(date)], date)}"></i>`;
-    }).join('')}</div></div>`).join('')}</div>${legend()}`;
+    }).join('')}</div></div>`).join('')}</div>`;
   }
 
   const span = `data-from="${dayKey(from)}" data-to="${dayKey(to)}"`;
@@ -470,10 +466,10 @@ function statsPage(range, anchor) {
     </section>
     ${sportRows ? `<h3 class="section">Sportarten</h3><section class="card list">${sportRows}</section>` : ''}`;
 }
-// Schlanke Balken mit dem Wert direkt darüber. items: { v, text, label, strong, count, attrs }, count = Anzahl statt Trainingszeit
+// Schlanke Balken mit dem Wert direkt darüber. items: { v, text, label, attrs }
 function barChart(items, min = 1) {
   const top = Math.max(min, ...items.map((b) => b.v));
-  return `<div class="bars" style="--n:${items.length}">${items.map((b) => `<button class="bar ${b.count ? 'count' : b.strong ? 'strong' : ''}" ${b.attrs}>
+  return `<div class="bars" style="--n:${items.length}">${items.map((b) => `<button class="bar" ${b.attrs}>
       <div><em>${b.text}</em><i style="height:${b.v ? Math.max(3, (b.v / top) * 100) : 0}%"></i></div>${b.label ? `<span>${b.label}</span>` : ''}</button>`).join('')}</div>`;
 }
 // Die letzten zwölf Wochen: aktive Tage pro Woche
@@ -482,7 +478,7 @@ function weeksCard(uid) {
   const items = nums(12).map((_, i) => {
     const w = addDays(ws, (i - 11) * 7);
     const v = daysShowed(uid, w, addDays(w, 7)).size;
-    return { v, text: v || '', label: isoWeek(w), count: true, attrs: `data-action="stats-at" data-range="week" data-at="${dayKey(w)}" aria-label="KW ${isoWeek(w)}, ${v} aktive Tage"` };
+    return { v, text: v || '', label: isoWeek(w), attrs: `data-action="stats-at" data-range="week" data-at="${dayKey(w)}" aria-label="KW ${isoWeek(w)}, ${v} aktive Tage"` };
   });
   return `<h3 class="section">Letzte 12 Wochen</h3><section class="card weeks"><div class="chart-label">Aktive Tage pro Kalenderwoche</div>${barChart(items, 7)}</section>`;
 }

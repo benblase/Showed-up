@@ -2,7 +2,7 @@
 // Zum Ausprobieren ohne Supabase. Fotos bleiben nur bis zum Neuladen erhalten.
 import { SPORT_PATHS } from './icons.js';
 
-const KEY = 'showedup-demo-v6';
+const KEY = 'showedup-demo-v7';
 const ME = 'demo-ben';
 const PARTNER = 'demo-lena';
 
@@ -16,7 +16,7 @@ function seed() {
   let rnd = 7;
   const rand = () => ((rnd = (rnd * 9301 + 49297) % 233280) / 233280);
   for (let d = 1; d < 364; d++) {
-    for (const [uid, p] of [[ME, 0.62], [PARTNER, 0.48]]) {
+    for (const [uid, p] of [[ME, 0.88], [PARTNER, 0.84]]) {
       if (rand() > p) continue;
       const start = new Date(now);
       start.setDate(now.getDate() - d);
