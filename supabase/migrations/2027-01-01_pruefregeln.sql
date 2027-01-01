@@ -26,7 +26,7 @@ create function private.may_upload(p_name text) returns boolean
 language sql stable security definer set search_path = '' as
 $$ select p_name ~ ('^' || (select private.my_profile_id())::text || '/[A-Za-z0-9_-]{1,80}\.jpg$')
    and (select count(*) from storage.objects o where o.bucket_id = 'checkins'
-        and o.name like (select private.my_profile_id())::text || '/%' and o.created_at > now() - interval '24 hours') < 60 $$;
+        and o.owner_id = (select auth.uid())::text and o.created_at > now() - interval '24 hours') < 60 $$;
 revoke all on function private.may_upload(text) from public, anon;
 grant execute on function private.may_upload(text) to authenticated;
 alter policy "checkins_upload" on storage.objects with check (bucket_id = 'checkins' and (select private.may_upload(name)));
