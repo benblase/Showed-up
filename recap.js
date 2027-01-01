@@ -1,8 +1,8 @@
 // Jahresrückblick zum Durchtippen und die Rekorde, die aus aktiven Tagen entstehen.
 // Gerechnet wird nur mit dem, was app.js übergibt: Tage als 'JJJJ-MM-TT',
 // Trainings als { day, sport, mins, key, joint } (key = zusammengelegte Session, joint = mit der anderen Person).
-import { ICON, sportIcon } from './icons.js';
-import { sportName } from './sports.js';
+import { ICON } from './icons.js';
+import { sportById, sportName } from './sports.js';
 
 const at = (key) => new Date(`${key}T12:00:00`); // mittags, damit die Zeitumstellung keinen Tag verschiebt
 const pad = (n) => String(n).padStart(2, '0');
@@ -136,7 +136,7 @@ export function recapPages(r, name, { esc, fmtDur }) {
   }
   if (r.top.length) {
     pages.push(['light', `<p class="rc-label">Deine Top-Sportarten</p>${word(esc(sportName(r.top[0].id)))}
-      <ol class="rc-top">${r.top.map((s) => `<li><i>${sportIcon(s.id)}</i><span>${esc(sportName(s.id))}</span><b>${s.n}×</b></li>`).join('')}</ol>`]);
+      <ol class="rc-top">${r.top.map((s) => `<li><i>${sportById(s.id).emoji}</i><span>${esc(sportName(s.id))}</span><b>${s.n}×</b></li>`).join('')}</ol>`]);
   }
   if (r.top.length > 1) {
     const most = Math.max(...r.top.flatMap((s) => s.months));

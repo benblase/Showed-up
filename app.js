@@ -1,10 +1,10 @@
 import { createSupabaseApi } from './api.js';
 import { createDemoApi } from './demo-api.js';
-import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js';
+import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName, sportTitle } from './sports.js';
 import { ICON, sportIcon } from './icons.js';
 import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js';
 
-const VERSION = '1.10.0';
+const VERSION = '1.10.1';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -218,6 +218,16 @@ function avatar(id, cls = '') {
   const url = state.photoUrls[state.avatars[id]];
   return `<span class="avatar ${cls}" style="--c:${colorOf(id)}">${url ? `<img src="${esc(url)}" alt="">` : esc(nameOf(id).slice(0, 1))}</span>`;
 }
+// Alle, die dabei waren: wer eingetragen hat zuerst
+const peopleOf = (s) => [...new Set([nameOf(s.user_id), ...(s.details?.with || [])])];
+function avatars(s, cls = '') {
+  const names = peopleOf(s);
+  if (names.length < 2) return avatar(s.user_id, cls);
+  return `<span class="avatars">${names.slice(0, 3).map((n, i) => {
+    const p = i ? state.profiles.find((x) => x.display_name === n) : { id: s.user_id };
+    return p ? avatar(p.id, cls) : `<span class="avatar guest ${cls}">${esc(n.slice(0, 1))}</span>`;
+  }).join('')}</span>`;
+}
 // Kennzahl: Beschriftung oben, Zahl darunter
 const metric = (label, value) => `<div class="metric"><span>${label}</span><b>${value}</b></div>`;
 const dec1 = (n) => (Math.round(n * 10) / 10).toFixed(1).replace('.', ',');
@@ -336,7 +346,7 @@ function photosCard() {
   if (!list.length) return '';
   return `${sectionHead('Neu im Feed', 'data-action="tab" data-tab="feed"')}<div class="photos">${list.map((s) => {
     const url = state.photoUrls[s.photo_path];
-    return `<button class="photo-card" data-action="feed-at" data-id="${s.id}" aria-label="${esc(nameOf(s.user_id))}, ${esc(sportName(s.sport))}">${url ? `<img src="${esc(url)}" alt="" loading="lazy">` : ''}<span>${avatar(s.user_id, 'sm')}${esc(sportName(s.sport))}</span></button>`;
+    return `<button class="photo-card" data-action="feed-at" data-id="${s.id}" aria-label="${esc(joinNames(peopleOf(s)))}, ${esc(sportName(s.sport))}">${url ? `<img src="${esc(url)}" alt="" loading="lazy">` : ''}<span>${avatars(s, 'sm')}${esc(sportName(s.sport))}</span></button>`;
   }).join('')}</div>`;
 }
 function recentCard(uid) {
@@ -347,7 +357,7 @@ function recentCard(uid) {
     const mins = minutesOf(s);
     const km = Number(s.details?.distance_km) || 0;
     const value = mins ? fmtDur(mins) : km ? fmtKm(km) : stepsOf(s) ? fmtSteps(stepsOf(s)) : '';
-    return `<button class="row" data-action="feed-at" data-id="${s.id}"><span class="tname"><i class="sicon">${sportIcon(s.sport)}</i><span>${esc(sportName(s.sport))}<small>${dayLabel(whenOf(s).day)}</small></span></span><b>${value}${ICON.next}</b></button>`;
+    return `<button class="row" data-action="feed-at" data-id="${s.id}"><span class="tname"><i class="sicon">${sportById(s.sport).emoji}</i><span>${esc(sportName(s.sport))}<small>${dayLabel(whenOf(s).day)}</small></span></span><b>${value}${ICON.next}</b></button>`;
   }).join('')}</section>`;
 }
 // Womit du die letzten 30 Tage verbracht hast
@@ -399,7 +409,7 @@ function postCard(s) {
   if (stepsOf(s)) metrics.push(metric('Schritte', fmtSteps(stepsOf(s))));
   const tags = [d.variant, ...(d.workout || [])].filter(Boolean);
   const joined = groupOf(s);
-  if (joined.length) tags.push(`Eine Session mit ${joinNames([...new Set(joined.map((x) => sportName(x.sport)))])}`);
+  if (joined.length) tags.push(`Eine Session mit ${joinNames([...new Set(joined.map((x) => sportTitle(x.sport)))])}`);
   const round = roundOf(s);
   const body = [
     metrics.length ? `<div class="metrics">${metrics.join('')}</div>` : '',
@@ -408,10 +418,10 @@ function postCard(s) {
   ].join('');
   return `<article class="post" id="post-${s.id}" style="--c:${colorOf(s.user_id)}">
     <div class="post-round"><b>Tag ${round.day}</b>${round.nth > 1 ? `<span>${round.nth}. Session</span>` : ''}</div>
-    <header>${avatar(s.user_id)}
-      <div class="post-who"><b>${esc(nameOf(s.user_id))}</b>${d.no_clock ? '' : `<time>${fmtTime(s.started_at)} Uhr</time>`}</div>
+    <header>${avatars(s)}
+      <div class="post-who"><b>${esc(joinNames(peopleOf(s)))}</b>${d.no_clock ? '' : `<time>${fmtTime(s.started_at)} Uhr</time>`}</div>
       ${s.user_id === uid ? `<button class="more-btn" data-action="post-menu" data-id="${s.id}" aria-label="Bearbeiten oder löschen">${ICON.more}</button>` : ''}</header>
-    <h4 class="post-sport"><i class="sicon">${sportIcon(s.sport)}</i><span>${esc(sportName(s.sport))}${d.with?.length ? ` mit ${esc(joinNames(d.with))}` : ''}</span></h4>
+    <h4 class="post-sport"><i class="sicon">${sportById(s.sport).emoji}</i><span>${esc(sportName(s.sport))}</span></h4>
     ${url ? `<img class="post-photo" src="${esc(url)}" alt="Foto zur Session" loading="lazy" data-action="photo" data-url="${esc(url)}">` : s.photo_path ? '<div class="post-photo"></div>' : ''}
     ${body ? `<div class="post-body">${body}</div>` : ''}
     ${socialBar(s)}
@@ -629,7 +639,7 @@ function sportRows(list, span) {
   for (const s of list) { const x = (bySport[s.sport] ||= { keys: new Set(), mins: 0 }); x.keys.add(groupKey(s)); x.mins += minutesOf(s); }
   const ranked = Object.entries(bySport).sort((a, b) => b[1].keys.size - a[1].keys.size || b[1].mins - a[1].mins);
   return ranked.map(([id, x]) => `<button class="sport-row" data-action="list" data-sport="${id}" ${span}>
-      <i class="sicon">${sportIcon(id)}</i>
+      <i class="sicon">${sportById(id).emoji}</i>
       <div class="sport-main"><div class="sport-line"><span>${esc(sportById(id).label)}</span><b>${x.keys.size}×</b></div>
         <div class="sport-bar"><div style="width:${(x.keys.size / ranked[0][1].keys.size) * 100}%"></div></div></div>
       ${showTime ? `<span class="sport-time">${x.mins ? fmtDur(x.mins) : ''}</span>` : ''}</button>`).join('');
@@ -787,7 +797,7 @@ function listView() {
     const tags = [s.details?.variant, ...(s.details?.workout || [])].filter(Boolean).join(' · ');
     const open = l.id === s.id;
     html += `<div class="srow"><button class="row" data-action="list-open" data-id="${s.id}" aria-expanded="${open}">
-        <span class="tname"><i class="sicon">${sportIcon(s.sport)}</i><span>${l.sport ? day : esc(sportById(s.sport).label)}<small>${l.sport ? esc(tags) : day}</small></span></span>
+        <span class="tname"><i class="sicon">${sportById(s.sport).emoji}</i><span>${l.sport ? day : esc(sportById(s.sport).label)}<small>${l.sport ? esc(tags) : day}</small></span></span>
         <b>${value}${ICON.down}</b></button>${open ? postCard(s) : ''}</div>`;
   }
   if (items.length) html = l.by ? `<section class="card list">${html}</section>` : `${html}</section>`;
@@ -891,7 +901,7 @@ function closeSheet() {
 function sportGrid(selected, timer = false) {
   const recents = recentSports(state.user.id);
   const list = [...recents.map(sportById), ...SPORTS.filter((s) => !recents.includes(s.id))].filter((s) => !(timer && s.noTime));
-  return `<div class="sport-grid">${list.map((s) => `<button type="button" class="sport-tile ${s.id === selected ? 'on' : ''}" data-action="sport" data-sport="${s.id}"><i>${sportIcon(s.id)}</i><span>${esc(s.label)}</span></button>`).join('')}</div>`;
+  return `<div class="sport-grid">${list.map((s) => `<button type="button" class="sport-tile ${s.id === selected ? 'on' : ''}" data-action="sport" data-sport="${s.id}"><i>${s.emoji}</i><span>${esc(s.label)}</span></button>`).join('')}</div>`;
 }
 // Check-in: erst die Sportart, dann läuft der Timer
 function startSheet() {
@@ -920,7 +930,7 @@ function postMenu(btn) {
 // Mehrere Trainings an einem Tag: eine Session oder getrennt?
 // Antwort: Schlüssel der Session, zu der es gehört, 'own' (eigene Session) oder '' (abgebrochen)
 function askJoin(item, groups) {
-  const names = (g) => joinNames([...new Set(g.map((x) => sportName(x.sport)))]);
+  const names = (g) => joinNames([...new Set(g.map((x) => sportTitle(x.sport)))]);
   const clock = (g) => (g[0].details?.no_clock ? '' : `, ${fmtTime(g[0].started_at)} Uhr`);
   const row = (name, mins) => `<div class="ask-row"><span>${esc(name)}</span><b>${mins ? fmtDur(mins) : ''}</b></div>`;
   const sum = (g) => g.reduce((a, x) => a + minutesOf(x), 0);
@@ -1015,7 +1025,7 @@ function sessionSheet(mode, id, day) {
 function renderSportPick(open) {
   const sp = form.sport && sportById(form.sport);
   document.getElementById('sport-pick').innerHTML = (sp
-    ? `<button type="button" class="sport-head ${open ? 'open' : ''}" data-action="toggle-sports"><i>${sportIcon(sp.id)}</i><b>${esc(sp.label)}</b>${ICON.down}</button>`
+    ? `<button type="button" class="sport-head ${open ? 'open' : ''}" data-action="toggle-sports"><i>${sp.emoji}</i><b>${esc(sp.label)}</b>${ICON.down}</button>`
     : '<h3 class="pick-title">Was hast du gemacht?</h3>') + (open ? sportGrid(form.sport) : '');
   document.getElementById('form-rest').hidden = !sp;
 }
@@ -1239,7 +1249,7 @@ async function saveSession(f) {
   if (!old || dayKey(start) !== whenOf(old).day) {
     const groups = groupsOn(state.user.id, dayKey(start), form.session ? groupKey(form.session) : null);
     if (groups.length) {
-      const answer = await askJoin({ name: sportName(form.sport), mins: sp.noTime ? 0 : form.dur }, groups);
+      const answer = await askJoin({ name: sportTitle(form.sport), mins: sp.noTime ? 0 : form.dur }, groups);
       if (!answer) { updateSaveState(); return; }
       if (answer !== 'own') details.group = answer;
     }
@@ -1468,7 +1478,7 @@ async function onAction(el, x) {
     let key = groups.length === 1 ? groupKey(groups[0][0]) : '';
     if (groups.length > 1) {
       $sheet.classList.add('open');
-      key = await askJoin({ name: joinNames([...new Set(mine.map((x) => sportName(x.sport)))]), mins: mine.reduce((n, x) => n + minutesOf(x), 0) }, groups);
+      key = await askJoin({ name: joinNames([...new Set(mine.map((x) => sportTitle(x.sport)))]), mins: mine.reduce((n, x) => n + minutesOf(x), 0) }, groups);
       closeSheet();
     }
     if (key && key !== 'own') await run(() => setGroup(mine, key), 'Zählt jetzt als eine Session.');
