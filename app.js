@@ -4,7 +4,7 @@ import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js';
 import { ICON, sportIcon } from './icons.js';
 import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js';
 
-const VERSION = '1.7.0';
+const VERSION = '1.8.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
