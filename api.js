@@ -123,6 +123,10 @@ export function createSupabaseApi(cfg) {
         if (page.length < 1000) return all;
       }
     },
+    // Wer trainiert gerade?
+    async listActive() {
+      return check(await sb.from('sessions').select('id').is('ended_at', null));
+    },
     async startSession(userId, sport) {
       return check(await sb.from('sessions').insert({ user_id: userId, sport }).select(COLS).single());
     },
