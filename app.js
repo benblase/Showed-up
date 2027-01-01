@@ -2,7 +2,7 @@ import { createSupabaseApi } from './api.js';
 import { createDemoApi } from './demo-api.js';
 import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js';
 
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const ME_COLOR = '#7A66E6';
 const OTHER_COLORS = ['#E0644A', '#2E9C8F', '#C98A2B'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -86,7 +86,6 @@ function colorOf(id) {
   return OTHER_COLORS[Math.max(0, others.findIndex((p) => p.id === id)) % OTHER_COLORS.length];
 }
 const nameOf = (id) => state.profiles.find((p) => p.id === id)?.display_name || 'Unbekannt';
-const goalOf = (id) => state.profiles.find((p) => p.id === id)?.weekly_goal || 3;
 const activeOf = (id) => state.sessions.find((s) => s.user_id === id && !s.ended_at);
 
 function recentSports(userId) {
@@ -107,41 +106,50 @@ function daysShowed(userId, from, to) {
   }
   return set;
 }
-// Zählt jede Session, auch zwei am selben Tag (Doppel-Session).
-function sessionsIn(userId, from, to) {
-  let n = 0;
-  for (const s of state.sessions) {
-    if (s.user_id !== userId) continue;
-    const { t } = whenOf(s);
-    if (t >= from && t < to) n++;
+// Direkt aufeinanderfolgende Trainings können als eine Session zählen: dann tragen sie denselben Schlüssel
+// (details.group). Jedes Training bleibt ein eigener Eintrag, damit die Zeit pro Sportart stimmt.
+const groupKey = (s) => s.details?.group || s.id;
+const countSessions = (list) => new Set(list.map(groupKey)).size;
+const groupOf = (s) => state.sessions.filter((x) => x.id !== s.id && x.user_id === s.user_id && groupKey(x) === groupKey(s));
+const NEAR = 30 * 60000; // höchstens 30 Minuten Pause = direkt hintereinander
+function neighboursOf(userId, start, end, id) {
+  return state.sessions.filter((s) => s.user_id === userId && s.id !== id && s.ended_at && !s.details?.no_clock
+    && whenOf(s).t - end <= NEAR && start - Date.parse(s.ended_at) <= NEAR).reverse();
+}
+async function setGroup(list, group) {
+  for (const s of list) {
+    putSession(await api.updateSession(s, { startedAt: s.started_at, endedAt: s.ended_at, sport: s.sport, details: { ...s.details, group }, note: s.note }));
   }
-  return n;
+}
+function sessionsIn(userId, from, to) {
+  return countSessions(state.sessions.filter((s) => s.user_id === userId && whenOf(s).t >= from && whenOf(s).t < to));
 }
 function sessionsPerDay(userId, from, to) {
   const m = {};
   for (const s of state.sessions) {
     if (s.user_id !== userId) continue;
     const { t, day } = whenOf(s);
-    if (t >= from && t < to) m[day] = (m[day] || 0) + 1;
+    if (t >= from && t < to) (m[day] ||= new Set()).add(groupKey(s));
   }
-  return m;
+  return Object.fromEntries(Object.entries(m).map(([day, set]) => [day, set.size]));
 }
-function weekMet(ids, ws) {
-  const we = addDays(ws, 7);
-  return ids.every((id) => daysShowed(id, ws, we).size >= goalOf(id));
-}
-// Serie = aufeinanderfolgende Wochen mit erreichtem Wochenziel.
-// Die laufende Woche zählt mit, sobald das Ziel erreicht ist, bricht die Serie aber nicht.
-function streak(ids) {
-  if (!ids.length) return 0;
-  let ws = startOfWeek(new Date());
-  let n = weekMet(ids, ws) ? 1 : 0;
-  for (let i = 1; i < 520; i++) {
-    ws = addDays(ws, -7);
-    if (!weekMet(ids, ws)) break;
-    n++;
+// Der wievielte aktive Tag des Jahres es war, und die wievielte Session an diesem Tag
+const roundCache = new WeakMap();
+function roundOf(s) {
+  let rounds = roundCache.get(state.sessions);
+  if (!rounds) {
+    rounds = new Map();
+    const seen = {};
+    for (const x of [...state.sessions].sort((a, b) => whenOf(a).t - whenOf(b).t)) {
+      const { day } = whenOf(x);
+      const u = (seen[x.user_id + day.slice(0, 4)] ||= { days: 0, day: null, keys: [] });
+      if (u.day !== day) { u.days++; u.day = day; u.keys = []; }
+      if (!u.keys.includes(groupKey(x))) u.keys.push(groupKey(x));
+      rounds.set(x.id, { day: u.days, nth: u.keys.indexOf(groupKey(x)) + 1 });
+    }
+    roundCache.set(state.sessions, rounds);
   }
-  return n;
+  return rounds.get(s.id);
 }
 function detailLine(s) {
   const d = s.details || {};
@@ -296,6 +304,7 @@ function yearCard(uid) {
   const y1 = new Date(y + 1, 0, 1);
   const done = state.sessions.filter((s) => s.user_id === uid && s.ended_at && whenOf(s).t >= y0 && whenOf(s).t < y1);
   const perDay = sessionsPerDay(uid, y0, y1);
+  const activeDays = Object.keys(perDay).length;
   const total = Object.values(perDay).reduce((a, b) => a + b, 0);
   const mins = done.reduce((a, s) => a + minutesOf(s), 0);
   const km = done.reduce((a, s) => a + (Number(s.details?.distance_km) || 0), 0);
@@ -309,9 +318,14 @@ function yearCard(uid) {
     }).join('');
     return `<div class="yr-row"><span>${'JFMAMJJASOND'[m]}</span><div class="dots">${dots}</div></div>`;
   }).join('');
+  const line = [
+    total > activeDays ? stat(total, 'Sessions') : '', // gleich viele wie Tage: sagt nichts Neues
+    mins && timeKnown(done) ? stat(hoursOf(mins), 'Std.') : '',
+    km ? stat(km < 10 ? dec1(km) : Math.round(km), 'km') : '',
+  ].join('');
   return `<section class="card year">
-    <div class="year-top"><h2>${y}</h2><div class="year-total"><b>${Object.keys(perDay).length}</b> Tage aktiv</div></div>
-    <div class="stats-line">${stat(total, 'Sessions')}${timeKnown(done) ? stat(hoursOf(mins), 'Std.') : ''}${km ? stat(Math.round(km), 'km') : ''}${stat(streak([uid]), 'Wo. Serie')}</div>
+    <div class="year-top"><h2>${y}</h2><div class="year-total"><b>${activeDays}</b> ${activeDays === 1 ? 'Tag' : 'Tage'} aktiv</div></div>
+    ${line ? `<div class="stats-line">${line}</div>` : ''}
     <div class="yr-grid">${rows}</div>
   </section>`;
 }
@@ -348,12 +362,16 @@ function postCard(s) {
   if (km && mins && sp.speed) metrics.push(stat(dec1(km / (mins / 60)), 'km/h'));
   if (stepsOf(s)) metrics.push(stat(fmtSteps(stepsOf(s)), 'Schritte'));
   const tags = [d.variant, ...(d.workout || [])].filter(Boolean);
+  const joined = groupOf(s);
+  if (joined.length) tags.push(`Eine Session mit ${joinNames([...new Set(joined.map((x) => sportName(x.sport)))])}`);
+  const round = roundOf(s);
   const body = [
     metrics.length ? `<div class="stats-line">${metrics.join('')}</div>` : '',
     tags.length ? `<div class="tags">${tags.map((t) => `<span>${esc(t)}</span>`).join('')}</div>` : '',
     s.note ? `<p class="post-note">${esc(s.note)}</p>` : '',
   ].join('');
   return `<article class="post" style="--c:${colorOf(s.user_id)}">
+    <div class="post-round"><b>Tag ${round.day}</b>${round.nth > 1 ? `<span>${round.nth}. Session</span>` : ''}</div>
     <header><span class="avatar">${esc(nameOf(s.user_id).slice(0, 1))}</span>
       <div class="post-who"><b>${esc(nameOf(s.user_id))}</b><span>${esc(sportName(s.sport))}${s.details?.with?.length ? ` mit ${esc(joinNames(s.details.with))}` : ''}</span></div>
       ${d.no_clock ? '' : `<time>${fmtTime(s.started_at)}</time>`}
@@ -450,15 +468,15 @@ function statsPage(range, anchor) {
     timeKnown(mine) ? row('Trainingszeit', fmtDur(mins), 'time') : '',
     km ? row('Distanz', fmtKm(km), 'km') : '',
     steps ? row('Schritte', fmtSteps(steps), 'steps') : '',
-    timeKnown(mine) ? row('Ø pro Session', fmtDur(Math.round(mins / timed(mine).length)), 'time') : '',
+    timeKnown(mine) ? row('Ø pro Session', fmtDur(Math.round(mins / countSessions(timed(mine)))), 'time') : '',
   ].join('');
 
   // Sportarten als Tabelle
   const showTime = timeKnown(mine);
   const bySport = {};
-  for (const s of mine) { const x = (bySport[s.sport] ||= { n: 0, mins: 0 }); x.n++; x.mins += minutesOf(s); }
-  const sportRows = Object.entries(bySport).sort((a, b) => (showTime ? b[1].mins - a[1].mins : 0) || b[1].n - a[1].n).map(([id, x]) => `<button class="trow" data-action="list" data-sport="${id}" ${span}>
-      <span class="tname"><i>${sportById(id).emoji}</i>${esc(sportById(id).label)}</span><span>${x.n}</span>${showTime ? `<span>${sportById(id).noTime ? '' : `${hoursOf(x.mins)} h`}</span>` : ''}${ICON.next}</button>`).join('');
+  for (const s of mine) { const x = (bySport[s.sport] ||= { keys: new Set(), mins: 0 }); x.keys.add(groupKey(s)); x.mins += minutesOf(s); }
+  const sportRows = Object.entries(bySport).sort((a, b) => (showTime ? b[1].mins - a[1].mins : 0) || b[1].keys.size - a[1].keys.size).map(([id, x]) => `<button class="trow" data-action="list" data-sport="${id}" ${span}>
+      <span class="tname"><i>${sportById(id).emoji}</i>${esc(sportById(id).label)}</span><span>${x.keys.size}</span>${showTime ? `<span>${sportById(id).noTime ? '' : `${hoursOf(x.mins)} h`}</span>` : ''}${ICON.next}</button>`).join('');
 
   return `<section class="card">
       <div class="period">
@@ -492,14 +510,10 @@ function statsView() {
   const when = (d) => new Date(d).toLocaleDateString('de-DE', { day: 'numeric', month: 'long' });
   const rec = (label, sub, value, attrs) => `<button class="row" data-action="list" ${attrs}><span>${label}<small>${sub}</small></span><b>${value}${ICON.next}</b></button>`;
   const one = (x) => `data-from="${whenOf(x).day}" data-to="${dayKey(addDays(x.started_at, 1))}" data-id="${x.id}"`;
-  const s = streak([uid]);
-  // Beginn der Serie: die laufende Woche zählt nur mit, wenn ihr Ziel schon erreicht ist
-  const streakFrom = addDays(startOfWeek(now), -7 * (weekMet([uid], startOfWeek(now)) ? Math.max(0, s - 1) : s));
   const records = [
     longest && rec('Längste Session', `${sportById(longest.sport).label}, ${when(longest.started_at)}`, fmtDur(minutesOf(longest)), one(longest)),
     farthest && Number(farthest.details?.distance_km) > 0 && rec('Weiteste Strecke', `${sportById(farthest.sport).label}, ${when(farthest.started_at)}`, fmtKm(Number(farthest.details.distance_km)), one(farthest)),
-    best.w && rec('Beste Woche', `KW ${isoWeek(best.w)}`, `${best.v} Tage`, `data-from="${dayKey(best.w)}" data-to="${dayKey(addDays(best.w, 7))}"`),
-    rec('Aktuelle Serie', `Ziel: ${Math.min(7, goalOf(uid))} Tage pro Woche`, `${s} ${s === 1 ? 'Woche' : 'Wochen'}`, `data-from="${dayKey(streakFrom)}" data-to="${dayKey(addDays(startOfWeek(now), 7))}"`),
+    best.w && rec('Beste Woche', `KW ${isoWeek(best.w)}`, `${best.v} ${best.v === 1 ? 'Tag' : 'Tage'}`, `data-from="${dayKey(best.w)}" data-to="${dayKey(addDays(best.w, 7))}"`),
   ].filter(Boolean).join('');
 
   return `<div class="stats-head"><h1 class="page-title">Statistik</h1></div>
@@ -509,8 +523,8 @@ function statsView() {
     <div class="pager" id="pager">
       <div class="page">${statsPage(range, state.statsAnchor || now)}</div>
     </div>
-    <h3 class="section">Rekorde</h3>
-    <section class="card list">${records}</section>`;
+    ${records ? `<h3 class="section">Rekorde</h3>
+    <section class="card list">${records}</section>` : ''}`;
 }
 
 // Liste hinter einer Zahl der Statistik: { from, to, sport, by, id, all }, Tage als 'JJJJ-MM-TT', to ausschließlich.
@@ -562,7 +576,7 @@ function listView() {
   }
   if (items.length) html = l.by ? `<section class="card list">${html}</section>` : `${html}</section>`;
   return `<div class="list-head"><button class="icon-btn" data-action="list-back" aria-label="Zurück zur Statistik">${ICON.prev}</button>
-      <h1 class="page-title">${esc(title)}</h1><b>${items.length}</b></div>
+      <h1 class="page-title">${esc(title)}</h1><b>${l.by ? items.length : countSessions(items)}</b></div>
     <div class="seg seg2" role="tablist">
       <button class="${l.all ? '' : 'on'}" data-action="list-all" data-all="">${esc(spanTitle(l.from, l.to))}</button>
       <button class="${l.all ? 'on' : ''}" data-action="list-all" data-all="1">Alle</button>
@@ -668,13 +682,40 @@ function startSheet() {
 // Kleines Menü an den drei Punkten einer Karte
 function postMenu(btn) {
   const b = btn.getBoundingClientRect();
-  const below = b.bottom + 120 < window.innerHeight;
+  const below = b.bottom + 170 < window.innerHeight;
+  const s = state.sessions.find((x) => x.id === btn.dataset.id);
+  const joinable = s.details?.no_clock ? [] : neighboursOf(s.user_id, whenOf(s).t, Date.parse(s.ended_at), s.id).filter((x) => groupKey(x) !== groupKey(s));
   $sheet.innerHTML = `<div class="backdrop clear" data-action="close-sheet"></div>
     <div class="menu" role="menu" style="right:${Math.round(window.innerWidth - b.right)}px;${below ? `top:${Math.round(b.bottom)}px` : `bottom:${Math.round(window.innerHeight - b.top)}px`}">
       <button role="menuitem" data-action="edit" data-id="${btn.dataset.id}">Bearbeiten</button>
+      ${joinable.length ? `<button role="menuitem" data-action="join" data-id="${s.id}">Als eine Session zählen</button>` : ''}
+      ${groupOf(s).length ? `<button role="menuitem" data-action="split" data-id="${s.id}">Getrennt zählen</button>` : ''}
       <button role="menuitem" class="danger" data-action="delete" data-id="${btn.dataset.id}">Löschen</button>
     </div>`;
   $sheet.classList.add('open');
+}
+
+// Alle Nachbarn (und die Session selbst samt ihrer Gruppe) unter einen Schlüssel bringen
+async function joinTo(near, s) {
+  const key = groupKey(near[0]);
+  const keys = new Set([...near, s].map(groupKey));
+  await setGroup(state.sessions.filter((x) => x.user_id === s.user_id && keys.has(groupKey(x)) && groupKey(x) !== key), key);
+}
+// Trainings direkt hintereinander: eine Session oder getrennt? Antwort 'one', 'two' oder '' (zurück zum Formular)
+function askJoin(list) {
+  return new Promise((resolve) => {
+    const box = document.createElement('div');
+    box.className = 'ask';
+    box.innerHTML = `<div class="backdrop" data-action="ask" data-v=""></div>
+      <div class="ask-card" role="dialog" aria-modal="true" aria-labelledby="ask-title">
+        <h2 id="ask-title">Als eine Session zählen?</h2>
+        ${list.map((x) => `<div class="ask-row"><span>${esc(sportName(x.sport))}</span><b>${fmtDur(x.mins)}</b></div>`).join('')}
+        <button type="button" class="btn primary block" data-action="ask" data-v="one">Eine Session</button>
+        <button type="button" class="btn ghost block" data-action="ask" data-v="two">Getrennte Sessions</button>
+      </div>`;
+    box.answer = (v) => { box.remove(); resolve(v); };
+    $sheet.append(box);
+  });
 }
 
 // mode: 'finish' (Timer beenden), 'manual' (nachtragen), 'edit' (Eintrag aus dem Feed ändern)
@@ -686,7 +727,7 @@ function sessionSheet(mode, id) {
   now.setSeconds(0, 0);
   const start = src ? new Date(src.started_at) : new Date(now);
   start.setSeconds(0, 0);
-  const dur = mode === 'edit' ? minutesOf(src) : mode === 'finish' ? Math.max(1, minutesBetween(start, now)) : 60;
+  const dur = mode === 'edit' ? minutesOf(src) : mode === 'finish' ? Math.max(1, minutesBetween(start, now)) : 90;
   const today0 = startOfDay(now);
   const first = new Date(Math.min(startOfDay(start), addDays(today0, -30)));
   const days = [];
@@ -946,8 +987,25 @@ async function saveSession(f) {
   if (form.with.length) details.with = form.with;
   if (sp.fields.includes('distance') && form.km > 0) details.distance_km = form.km;
 
+  const old = form.mode === 'edit' ? form.session : null;
+  if (old?.details?.group || (old && groupOf(old).length)) { // an einen anderen Tag verschoben: zählt wieder für sich
+    if (sp.noTime || dayKey(start) !== whenOf(old).day) details.group = crypto.randomUUID();
+  }
   const btn = document.getElementById('save-btn');
-  btn.disabled = true; btn.textContent = 'Speichert …';
+  btn.disabled = true;
+  let near = [];
+  const moved = !old || start.getTime() !== new Date(old.started_at).setSeconds(0, 0) || form.dur !== minutesOf(old);
+  if (moved && !details.no_clock) {
+    const key = details.group || old?.id;
+    near = neighboursOf(state.user.id, start, end, form.session?.id).filter((x) => groupKey(x) !== key);
+  }
+  if (near.length) {
+    const rows = [...near.map((x) => ({ sport: x.sport, t: whenOf(x).t, mins: minutesOf(x) })), { sport: form.sport, t: start.getTime(), mins: form.dur }];
+    const answer = await askJoin(rows.sort((x, y) => x.t - y.t));
+    if (!answer) { updateSaveState(); return; }
+    if (answer === 'one') details.group = groupKey(near[0]); else near = [];
+  }
+  btn.textContent = 'Speichert …';
   await run(async () => {
     const photo = form.photo ? await compressPhoto(form.photo) : null; // Foto ist freiwillig
     if (form.photo && !photo) throw new Error('Das Foto konnte nicht verarbeitet werden. Bitte ein anderes wählen.');
@@ -956,6 +1014,7 @@ async function saveSession(f) {
     const msg = { finish: 'Session gespeichert.', manual: 'Training nachgetragen.', edit: 'Änderungen gespeichert.' }[form.mode];
     closeSheet();
     putSession(row);
+    if (near.length > 1) await joinTo(near, row);
     toast(msg);
   });
   if (btn.isConnected) updateSaveState();
@@ -1128,6 +1187,17 @@ async function onAction(el, x) {
   if (a === 'toggle-sports') { renderSportPick(!el.classList.contains('open')); return; }
   if (a === 'post-menu') { postMenu(el); return; }
   if (a === 'edit') { sessionSheet('edit', el.dataset.id); return; }
+  if (a === 'ask') { $sheet.querySelector('.ask')?.answer(el.dataset.v); return; }
+  if (a === 'join' || a === 'split') {
+    const s = state.sessions.find((x) => x.id === el.dataset.id);
+    closeSheet();
+    if (!s) return;
+    await run(async () => {
+      if (a === 'split') { await setGroup([s], crypto.randomUUID()); return; }
+      await joinTo(neighboursOf(s.user_id, whenOf(s).t, Date.parse(s.ended_at), s.id), s);
+    }, a === 'split' ? 'Zählt jetzt getrennt.' : 'Zählt jetzt als eine Session.');
+    return;
+  }
   if (a === 'feed-more') { state.feedCount += 40; render(); await run(loadPhotos); return; }
   if (a === 'finish') { sessionSheet('finish'); return; }
   if (a === 'manual') { sessionSheet('manual'); return; }
