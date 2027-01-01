@@ -1,10 +1,11 @@
-import { createSupabaseApi } from './api.js?v=43';
-import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=43';
-import { ICON, sportIcon } from './icons.js?v=43';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=43';
-import { createPhotos } from './photos.js?v=43';
+import { createSupabaseApi } from './api.js?v=44';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=44';
+import { ICON, sportIcon } from './icons.js?v=44';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=44';
+import { STATUS, goalChart, outlook, suggest, yearSoFar } from './goal.js?v=44';
+import { createPhotos } from './photos.js?v=44';
 
-const VERSION = '1.17.2';
+const VERSION = '1.19.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -299,7 +300,7 @@ function showStage(el) {
 // Inhalt über der unteren Leiste: der gewählte Tab oder die oberste Unterseite.
 // Eine Unterseite ist ein Eintrag { kind, … } in state.pages. PAGES[kind](page) liefert { title, count, html }.
 // Kopf mit Zurück, Wischen zurück und die alte Scrollposition kommen für alle von hier.
-const PAGES = { list: listView, person: personView, friends: friendsView };
+const PAGES = { list: listView, person: personView, friends: friendsView, goal: goalView };
 const topPage = () => state.pages[state.pages.length - 1];
 function openPage(page) {
   if ($sheet.classList.contains('open')) closeSheet();
@@ -533,8 +534,90 @@ function monthsCard(uid) {
   const year = 'data-action="stats-at" data-range="year"';
   return `${sectionHead(y, year, 'Statistik')}<section class="card months">
     <button class="metric huge" ${year}><span>Aktive Tage</span><b>${count(new Date(y, 0, 1), new Date(y + 1, 0, 1))}</b></button>
+    ${goalBlock()}
     ${rows}
   </section>`;
+}
+
+// Jahresziel: nur für die eigene Person. Die Rechnung steht in goal.js
+const yearGoal = () => Number(me()?.year_goals?.[new Date().getFullYear()]) || 0;
+const myYear = () => yearSoFar(Object.keys(daysOf(state.user.id)).sort().map(dayDate), goalOf(state.user.id), new Date());
+const statusPill = (o) => `<span class="pill ${o.status === 'on' || o.status === 'reached' ? 'done' : ''}">${o.status === 'on' || o.status === 'reached' ? ICON.check : ''}${STATUS[o.status]}</span>`;
+const goalTrack = (o) => `<div class="goal-track"><i style="width:${Math.min(100, (o.done / o.goal) * 100)}%"></i></div>`;
+function goalBlock() {
+  const goal = yearGoal();
+  if (!goal) return '<button class="btn outline block goal-new" data-action="goal-edit">Jahresziel festlegen</button>';
+  const o = outlook(goal, myYear());
+  return `<button class="goal-block" data-action="goal-page" aria-label="Jahresziel ${goal} aktive Tage, ${STATUS[o.status]}, voraussichtlich ${o.forecast}">
+    <div class="goal-line">${statusPill(o)}<b>Ziel ${goal}</b></div>${goalTrack(o)}
+    <div class="goal-line"><span>Voraussichtlich</span><b>${o.forecast}</b></div></button>`;
+}
+function goalView() {
+  const y = new Date().getFullYear();
+  const goal = yearGoal();
+  const title = `Jahresziel ${y}`;
+  if (!goal) return { title, html: `<section class="card">${goalBlock()}</section>` };
+  const o = outlook(goal, myYear());
+  const days = (n) => `${n} ${n === 1 ? 'Tag' : 'Tage'}`;
+  return { title, html: `<section class="card goal-page">
+      <div class="kpi-main"><button class="metric huge" data-action="list" data-from="${y}-01-01" data-to="${y + 1}-01-01"><span>Voraussichtlich</span><b>${o.forecast}</b></button>${statusPill(o)}</div>
+      ${goalTrack(o)}
+      <div class="goal-line"><span>Aktive Tage</span><b>${o.done}/${goal}</b></div>
+      ${goalChart(o)}
+      <div class="metrics tiles">
+        ${metric(o.ahead < 0 ? 'Rückstand' : 'Vorsprung', days(Math.abs(o.ahead)))}
+        ${metric('Fehlen noch', days(o.missing))}
+        ${o.status === 'lost' || o.status === 'reached' ? '' : metric('Nötig pro Woche', dec1(o.perWeek))}
+      </div>
+    </section>
+    <button class="btn outline block" data-action="goal-edit">Ziel ändern</button>` };
+}
+// Ziel festlegen: Tage pro Woche wählen, daraus kommt der Vorschlag fürs Jahr. Die Zahl bleibt frei änderbar.
+function goalSheet(weekly, value) {
+  const old = yearGoal();
+  const so = myYear();
+  const tips = weekly && suggest(weekly, so);
+  const ws = startOfWeek(new Date());
+  const from = addDays(ws, -84);
+  const first = Object.keys(daysOf(state.user.id)).sort()[0];
+  const avg = first && dayDate(first) <= from ? daysShowed(state.user.id, from, ws).size / 12 : 0;
+  const html = `<div class="sheet-bar"><button type="button" class="link" data-action="close-sheet">Abbrechen</button><h2>Jahresziel ${new Date().getFullYear()}</h2></div>
+    <form data-form="year-goal">
+      <section class="card">
+        <div class="goal-line"><span>Tage pro Woche</span>${avg ? `<span>Zuletzt im Schnitt ${dec1(avg)}</span>` : ''}</div>
+        <div class="goal-week">${nums(7).map((_, i) => `<button type="button" class="${i + 1 === weekly ? 'on' : ''}" data-action="goal-week" data-n="${i + 1}" aria-pressed="${i + 1 === weekly}">${i + 1}</button>`).join('')}</div>
+      </section>
+      <section class="card">
+        <div class="goal-line"><span>Aktive Tage im Jahr</span></div>
+        <div class="stepper goal-step"><button type="button" data-action="goal-step" data-d="-5" aria-label="Fünf weniger">−</button>
+          <input name="year_goal" type="number" inputmode="numeric" min="1" max="${so.total}" value="${value || tips.buffered}" required aria-label="Aktive Tage im Jahr">
+          <button type="button" data-action="goal-step" data-d="5" aria-label="Fünf mehr">+</button></div>
+        ${tips ? `<div class="chips goal-tips">${[['Mit Puffer', tips.buffered], ['Ohne Puffer', tips.full]].map(([l, n]) => `<button type="button" class="chip" data-action="goal-tip" data-n="${n}">${l} ${n}</button>`).join('')}</div>` : ''}
+      </section>
+      <button class="btn primary block big">Speichern</button>
+      ${old ? '<button type="button" class="btn ghost danger block" data-action="goal-remove">Ziel entfernen</button>' : ''}
+    </form>`;
+  // Ist das Blatt schon offen, nur den Inhalt tauschen, sonst fährt es bei jedem Antippen neu hoch
+  if (goalInput()) $sheet.querySelector('.sheet-body').innerHTML = html; else openSheet(html);
+  markTip();
+}
+const goalInput = () => $sheet.querySelector('[name=year_goal]');
+function markTip(value) {
+  const input = goalInput();
+  if (value) input.value = Math.min(Number(input.max), Math.max(1, value));
+  for (const b of $sheet.querySelectorAll('[data-action=goal-tip]')) b.classList.toggle('on', b.dataset.n === input.value);
+}
+async function saveGoal(value) {
+  await run(async () => {
+    const { [new Date().getFullYear()]: _, ...year_goals } = me().year_goals || {};
+    if (value) year_goals[new Date().getFullYear()] = value;
+    await api.updateProfile(state.user.id, { year_goals });
+    Object.assign(me(), { year_goals });
+    closeSheet();
+    if (!value && topPage()?.kind === 'goal') state.pages.pop();
+    changed();
+    if (value && topPage()?.kind !== 'goal') openPage({ kind: 'goal' });
+  }, value ? 'Jahresziel gespeichert.' : 'Jahresziel entfernt.');
 }
 const sectionHead = (title, attrs, link = 'Alle ansehen') => `<div class="section-head"><h3 class="section">${title}</h3><button class="link" ${attrs}>${link}</button></div>`;
 
@@ -975,6 +1058,7 @@ function statsView() {
     <div class="pager" id="pager">
       <div class="page">${statsPage(range, period().statsAnchor || now)}</div>
     </div>
+    ${uid === state.user.id ? `<h3 class="section">Jahresziel ${now.getFullYear()}</h3><section class="card">${goalBlock()}</section>` : ''}
     ${weeksCard(uid)}
     ${records ? `<h3 class="section">Rekorde</h3>
     <section class="card list">${records}</section>` : ''}`;
@@ -2204,6 +2288,12 @@ async function onAction(el, x) {
     return;
   }
   if (a === 'photo') { const url = await photos.get(el.dataset.photo); if (url) openSheet(`<img class="photo-full" src="${esc(url)}" alt="Foto zur Session" data-action="close-sheet">`, 'full'); return; }
+  if (a === 'goal-page') { openPage({ kind: 'goal' }); return; }
+  if (a === 'goal-edit') { goalSheet(yearGoal() ? 0 : goalOf(state.user.id), yearGoal()); return; }
+  if (a === 'goal-week') { goalSheet(Number(el.dataset.n)); return; }
+  if (a === 'goal-tip') { markTip(Number(el.dataset.n)); return; }
+  if (a === 'goal-step') { markTip(Math.max(1, Number(goalInput().value) + Number(el.dataset.d))); return; }
+  if (a === 'goal-remove') { await saveGoal(0); return; }
   if (a === 'goal') {
     const input = el.closest('form').weekly_goal;
     input.value = Math.min(7, Math.max(1, Number(input.value) + Number(el.dataset.d)));
@@ -2255,6 +2345,7 @@ async function onSubmit(formEl) {
     });
     return;
   }
+  if (kind === 'year-goal') { await saveGoal(Math.round(Number(f.get('year_goal')))); return; }
   if (kind === 'session') await saveSession(f);
 }
 
@@ -2290,6 +2381,7 @@ window.visualViewport?.addEventListener('resize', fitKeyboard);
 window.visualViewport?.addEventListener('scroll', fitKeyboard);
 // Eingabe wächst mit dem Namen
 $sheet.addEventListener('input', (e) => {
+  if (e.target.name === 'year_goal') { markTip(); return; }
   const reactTo = e.target.dataset.reactInput;
   if (reactTo) {
     const emoji = firstEmoji(e.target.value);
