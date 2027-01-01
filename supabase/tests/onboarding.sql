@@ -2,7 +2,7 @@
 reset role;
 select t.ok((select bool_and(onboarded_at is not null) from public.profiles where display_name in ('Ben K.', 'Lena')), 'alte Konten sind erledigt');
 select t.ok((select bool_and(onboarded_at is null) from public.profiles where display_name in ('Ozan', 'Henna')), 'neue Konten noch nicht');
-update public.sessions set sport = 'padel' where user_id in (t.id('Ben'), t.id('Lena'));
+update public.sessions set sport = 'padel' where user_id in (t.id('Ben'), t.id('Lena')) and started_at < private.history_start();
 update public.sessions set sport = 'yoga' where user_id = t.id('Ozan') and started_at < now() - interval '1 day';
 insert into public.sessions (user_id, started_at, ended_at, sport) select t.id(k), now(), now(), s from unnest(array['Ben', 'Lena', 'Ozan', 'Henna']) k, unnest(array['yoga', 'open']) s;
 insert into public.sessions (user_id, started_at, ended_at, sport) values (t.id('Henna'), now(), now(), 'padel'), (t.id('Ozan'), now(), now(), 'padel');

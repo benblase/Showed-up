@@ -1,23 +1,106 @@
-// Sportarten und ihre Zusatzfelder. Neue Sportart: hier einen Eintrag ergänzen und das Icon in icons.js.
+// Sportarten und ihre Zusatzfelder. Neue Sportart: hier in die passende Gruppe eintragen und das Icon in icons.js.
+// Die id steht in den Sessions, also nie ändern. Erlaubt sind nur Kleinbuchstaben (Prüfregel sport_id).
 // fields: 'workout' (Trainingsart, Mehrfachauswahl), 'distance' (km), 'variant' (Einfachauswahl aus variants), 'steps' (Schrittzahl)
 // noTime: Sportart ohne Uhrzeit und Dauer, es zählt nur der Tag
-export const SPORTS = [
-  { id: 'gym', label: 'Fitnessstudio', fields: ['workout'] },
-  { id: 'mobility', label: 'Mobility', fields: [] },
-  { id: 'padel', label: 'Padel', fields: ['variant'], variants: ['Match', 'Training'] },
-  { id: 'run', label: 'Joggen', fields: ['distance'], pace: true },
-  { id: 'bike', label: 'Fahrradfahren', fields: ['distance'], speed: true },
-  { id: 'surf', label: 'Surfen', fields: [] },
-  { id: 'snow', label: 'Ski & Snowboard', fields: ['variant', 'distance'], variants: ['Ski', 'Snowboard'] },
-  { id: 'hiit', label: 'HIIT-Kurs', fields: [] },
-  { id: 'pilates', label: 'Pilates', fields: [] },
-  { id: 'yoga', label: 'Yoga', fields: [] },
-  { id: 'swim', label: 'Schwimmen', fields: ['distance'] },
-  { id: 'box', label: 'Boxen', fields: [] },
-  { id: 'walk', label: 'Gehen', fields: ['distance'] },
-  { id: 'steps', label: '20.000 Schritte', fields: ['steps'], noTime: true },
-  { id: 'other', label: 'Sonstiges', fields: [] },
+const sport = (id, label, fields = [], more = {}) => ({ id, label, fields, ...more });
+const KM = ['distance'];
+const PACE = { pace: true }; // Tempo in min/km
+const SPEED = { speed: true }; // Tempo in km/h
+export const SPORT_GROUPS = [
+  { id: 'studio', label: 'Fitnessstudio', sports: [
+    sport('gym', 'Fitnessstudio', ['workout']),
+    sport('indoorbike', 'Indoor-Rad', KM, SPEED),
+    sport('treadmill', 'Laufband', KM, PACE),
+    sport('elliptical', 'Crosstrainer', KM),
+    sport('ergometer', 'Rudergerät', KM),
+    sport('stairmaster', 'Stairmaster'),
+    sport('hiit', 'HIIT-Kurs'),
+    sport('functional', 'Functional'),
+    sport('crossfit', 'CrossFit'),
+    sport('calisthenics', 'Calisthenics'),
+    sport('jumprope', 'Seilspringen'),
+  ] },
+  { id: 'foot', label: 'Joggen und Gehen', sports: [
+    sport('run', 'Joggen', KM, PACE),
+    sport('trail', 'Trailrunning', KM, PACE),
+    sport('walk', 'Gehen', KM),
+    sport('hike', 'Wandern', KM),
+    sport('steps', '20.000 Schritte', ['steps'], { noTime: true }),
+  ] },
+  { id: 'bikes', label: 'Radfahren', sports: [
+    sport('bike', 'Fahrradfahren', KM, SPEED),
+    sport('roadbike', 'Rennrad', KM, SPEED),
+    sport('mtb', 'Mountainbike', KM, SPEED),
+    sport('ebike', 'E-Bike', KM, SPEED),
+  ] },
+  { id: 'mind', label: 'Yoga und Mobility', sports: [
+    sport('mobility', 'Mobility'),
+    sport('yoga', 'Yoga'),
+    sport('pilates', 'Pilates'),
+    sport('stretch', 'Dehnen'),
+  ] },
+  { id: 'racket', label: 'Schlägersport', sports: [
+    sport('padel', 'Padel', ['variant'], { variants: ['Match', 'Training'] }),
+    sport('tennis', 'Tennis'),
+    sport('tabletennis', 'Tischtennis'),
+    sport('badminton', 'Badminton'),
+    sport('squash', 'Squash'),
+  ] },
+  { id: 'team', label: 'Ballsport', sports: [
+    sport('soccer', 'Fußball'),
+    sport('basketball', 'Basketball'),
+    sport('volleyball', 'Volleyball'),
+    sport('beachvolleyball', 'Beachvolleyball'),
+    sport('handball', 'Handball'),
+    sport('football', 'Football'),
+    sport('hockey', 'Hockey'),
+  ] },
+  { id: 'water', label: 'Wassersport', sports: [
+    sport('swim', 'Schwimmen', KM),
+    sport('surf', 'Surfen'),
+    sport('sup', 'Stand-up-Paddling', KM),
+    sport('kitesurf', 'Kitesurfen'),
+    sport('windsurf', 'Windsurfen'),
+    sport('wakeboard', 'Wakeboard'),
+    sport('rowing', 'Rudern', KM),
+    sport('kayak', 'Kajak', KM),
+    sport('sailing', 'Segeln'),
+    sport('diving', 'Tauchen'),
+  ] },
+  { id: 'winter', label: 'Wintersport', sports: [
+    sport('snow', 'Ski', KM), // hieß vor 1.17 „Ski & Snowboard“, daher die id
+    sport('snowboard', 'Snowboard', KM),
+    sport('crosscountry', 'Langlauf', KM),
+    sport('skitour', 'Skitour', KM),
+    sport('iceskate', 'Schlittschuh'),
+    sport('icehockey', 'Eishockey'),
+    sport('sled', 'Rodeln'),
+  ] },
+  { id: 'fight', label: 'Kampfsport', sports: [
+    sport('box', 'Boxen'),
+    sport('kickbox', 'Kickboxen'),
+    sport('mma', 'MMA'),
+    sport('karate', 'Karate'),
+    sport('judo', 'Judo'),
+    sport('fencing', 'Fechten'),
+  ] },
+  { id: 'more', label: 'Mehr', sports: [
+    sport('climb', 'Klettern'),
+    sport('boulder', 'Bouldern'),
+    sport('dance', 'Tanzen'),
+    sport('gymnastics', 'Turnen'),
+    sport('golf', 'Golf'),
+    sport('riding', 'Reiten'),
+    sport('skateboard', 'Skateboard'),
+    sport('inline', 'Inlineskaten', KM),
+    sport('other', 'Sonstiges'),
+  ] },
 ];
+export const SPORTS = SPORT_GROUPS.flatMap((g) => g.sports.map((s) => ({ ...s, group: g.id })));
+
+// Favoriten (profiles.favorites): Sport-ids in Reihenfolge. Ohne eigene Wahl füllt DEFAULT_FAVORITES auf.
+export const DEFAULT_FAVORITES = ['gym', 'run', 'bike', 'mobility', 'padel', 'swim'];
+export const MAX_FAVORITES = 12; // wie die Prüfregel favorites_shape in der Datenbank
 
 export const MIN_STEPS = 20000; // ab hier zählt der Tag, zugleich Voreinstellung im Scroll-Rad
 
@@ -25,5 +108,6 @@ export const WORKOUTS = ['Push', 'Pull', 'Beine', 'Oberkörper', 'Unterkörper',
 
 // Importierte Trainings, deren Sportart nicht erkennbar war (steht nicht zur Auswahl)
 const OPEN = { id: 'open', label: 'Sportart offen', fields: [] };
-export const sportById = (id) => SPORTS.find((s) => s.id === id) || OPEN;
+const BY_ID = new Map(SPORTS.map((s) => [s.id, s]));
+export const sportById = (id) => BY_ID.get(id) || OPEN;
 export const sportName = (id) => sportById(id).label;
