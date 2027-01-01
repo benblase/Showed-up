@@ -2,8 +2,9 @@ import { createSupabaseApi } from './api.js';
 import { createDemoApi } from './demo-api.js';
 import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js';
 import { ICON, sportIcon } from './icons.js';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js';
 
-const VERSION = '1.7.0';
+const VERSION = '1.8.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -562,15 +563,24 @@ function statsView() {
   const when = (d) => new Date(d).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' });
   const rec = (label, sub, value, attrs) => `<button class="row" data-action="list" ${attrs}><span>${label}<small>${sub}</small></span><b>${value}${ICON.next}</b></button>`;
   const one = (x) => `data-from="${whenOf(x).day}" data-to="${dayKey(addDays(x.started_at, 1))}" data-id="${x.id}"`;
+  const days = Object.keys(daysOf(uid));
+  const run = longestRun(days);
+  const weeks = perfectWeeks(days);
+  const top = milestones(days).reduce((a, m) => (m.n >= (a?.n || 0) ? m : a), null);
+  const open = (label, sub, value, kind) => `<button class="row" data-action="records" data-kind="${kind}"><span>${label}<small>${sub}</small></span><b>${value}${ICON.next}</b></button>`;
   const records = [
     longest && rec('Längste Session', `${sportById(longest.sport).label}, ${when(longest.started_at)}`, fmtDur(minutesOf(longest)), one(longest)),
     farthest && Number(farthest.details?.distance_km) > 0 && rec('Weiteste Strecke', `${sportById(farthest.sport).label}, ${when(farthest.started_at)}`, fmtKm(Number(farthest.details.distance_km)), one(farthest)),
+    run?.n > 1 && rec('Tage am Stück', `${when(dayDate(run.from))} bis ${when(dayDate(run.to))}`, run.n, `data-from="${run.from}" data-to="${plusDays(run.to, 1)}"`),
     best.w && rec('Beste Woche', `KW ${isoWeek(best.w)} ${addDays(best.w, 3).getFullYear()}`, `${best.v} ${best.v === 1 ? 'Tag' : 'Tage'}`, `data-from="${dayKey(best.w)}" data-to="${dayKey(addDays(best.w, 7))}"`),
+    weeks.length && open('Perfekte Wochen', 'Sieben von sieben Tagen', weeks.length, 'weeks'),
+    top && open('Meilensteine', `${top.n}. aktiver Tag am ${when(dayDate(top.day))}`, top.n, 'miles'),
   ].filter(Boolean).join('');
 
   return `<div class="seg seg3" role="tablist">
       ${[['week', 'Woche'], ['month', 'Monat'], ['year', 'Jahr']].map(([k, l]) => `<button class="${range === k ? 'on' : ''}" data-action="range" data-range="${k}">${l}</button>`).join('')}
     </div>
+    ${recapCard(range === 'year' && state.statsAnchor ? state.statsAnchor.getFullYear() : now.getFullYear())}
     <div class="pager" id="pager">
       <div class="page">${statsPage(range, state.statsAnchor || now)}</div>
     </div>
@@ -578,6 +588,54 @@ function statsView() {
     ${records ? `<h3 class="section">Rekorde</h3>
     <section class="card list">${records}</section>` : ''}`;
 }
+
+// Alle perfekten Wochen oder Meilensteine, nach Jahren, neueste zuerst
+function recordsSheet(kind) {
+  recap = null;
+  const days = Object.keys(daysOf(state.user.id));
+  const date = (key) => dayDate(key).toLocaleDateString('de-DE', { day: 'numeric', month: 'long' });
+  const items = kind === 'weeks'
+    ? perfectWeeks(days).map((w) => ({ year: weekYear(w), label: `KW ${isoWeek(dayDate(w))}`, value: `${date(w)} bis ${date(plusDays(w, 6))}`, attrs: `data-action="stats-at" data-range="week" data-at="${w}"` }))
+    : milestones(days).map((m) => ({ year: Number(m.day.slice(0, 4)), label: `${m.n}. aktiver Tag`, value: date(m.day), attrs: `data-action="list" data-from="${m.day}" data-to="${plusDays(m.day, 1)}"` }));
+  const years = [...new Set(items.map((x) => x.year))].sort((a, b) => b - a);
+  openSheet(`<div class="sheet-bar"><button type="button" class="link" data-action="close-sheet">Schließen</button><h2>${kind === 'weeks' ? 'Perfekte Wochen' : 'Meilensteine'}</h2></div>
+    ${years.map((y) => `<h3 class="day-head">${y}</h3><section class="card list">${items.filter((x) => x.year === y).reverse().map((x) =>
+      `<button class="row" ${x.attrs}><span>${x.label}</span><small>${x.value}</small></button>`).join('')}</section>`).join('')}`);
+}
+
+// Jahresrückblick: nur für abgeschlossene Jahre, sonst für das letzte
+function recapCard(year) {
+  const now = new Date().getFullYear();
+  const y = Math.min(year, now - 1);
+  return daysShowed(state.user.id, new Date(y, 0, 1), new Date(y + 1, 0, 1)).size
+    ? `<button class="recap-card" data-action="recap" data-year="${y}"><b>Dein Rückblick ${y}</b>${ICON.next}</button>` : '';
+}
+let recap = null; // { pages, i }
+function openRecap(year) {
+  const uid = state.user.id;
+  const partner = state.profiles.find((p) => p.id !== uid);
+  const of = (id, mate) => state.sessions.filter((s) => s.user_id === id && s.ended_at).map((s) => ({
+    day: whenOf(s).day, sport: s.sport, mins: minutesOf(s), key: groupKey(s), joint: Boolean(mate && s.details?.with?.includes(mate)),
+  }));
+  const data = yearRecap(year, of(uid, partner?.display_name), partner ? of(partner.id, nameOf(uid)) : [], partner?.display_name);
+  if (!data) return;
+  recap = { pages: recapPages(data, nameOf(uid), { esc, fmtDur }), i: 0 };
+  $sheet.classList.add('open');
+  $sheet.innerHTML = recapView(recap.pages, 0);
+}
+function recapGo(d) {
+  const i = recap.i + d;
+  if (i >= recap.pages.length) { closeSheet(); return; }
+  if (i < 0) return;
+  recap.i = i;
+  $sheet.innerHTML = recapView(recap.pages, i);
+}
+document.addEventListener('keydown', (e) => {
+  if (!recap) return;
+  if (e.key === 'ArrowRight') recapGo(1);
+  if (e.key === 'ArrowLeft') recapGo(-1);
+  if (e.key === 'Escape') closeSheet();
+});
 
 // Liste hinter einer Zahl der Statistik: { from, to, sport, by, id, all }, Tage als 'JJJJ-MM-TT', to ausschließlich.
 // all = über alle Zeiträume, id = aufgeklappte Session
@@ -599,6 +657,7 @@ function listItems() {
   const out = state.sessions.filter((s) => s.user_id === state.user.id
     && (s.ended_at || !l.sport) && (!l.sport || s.sport === l.sport)
     && (l.all || (whenOf(s).day >= l.from && whenOf(s).day < l.to))
+    && (!l.mate || s.details?.with?.includes(l.mate)) && (!l.weekday || (new Date(s.started_at).getDay() + 6) % 7 === Number(l.weekday))
     && (l.by !== 'time' || minutesOf(s)) && (l.by !== 'km' || kmOf(s)) && (l.by !== 'steps' || stepsOf(s)));
   if (l.by === 'time') out.sort((a, b) => minutesOf(b) - minutesOf(a));
   if (l.by === 'km') out.sort((a, b) => kmOf(b) - kmOf(a));
@@ -608,7 +667,7 @@ function listItems() {
 function listView() {
   const l = state.list;
   const items = listItems();
-  const title = l.sport ? sportById(l.sport).label : l.by === 'time' ? 'Trainingszeit' : l.by === 'km' ? 'Distanz' : l.by === 'steps' ? 'Schritte' : 'Sessions';
+  const title = l.mate ? `Mit ${l.mate}` : l.weekday ? dayDate(`2026-01-0${5 + Number(l.weekday)}`).toLocaleDateString('de-DE', { weekday: 'long' }) : l.sport ? sportById(l.sport).label : l.by === 'time' ? 'Trainingszeit' : l.by === 'km' ? 'Distanz' : l.by === 'steps' ? 'Schritte' : 'Sessions';
   let html = '';
   let month = '';
   for (const s of items) {
@@ -720,6 +779,7 @@ function closeSheet() {
   $sheet.innerHTML = '';
   if (form?.previewUrl) URL.revokeObjectURL(form.previewUrl);
   form = null;
+  recap = null;
 }
 
 // Kacheln für die Sportart, zuletzt genutzte zuerst
@@ -1224,6 +1284,7 @@ async function run(fn, okMsg) {
 
 // ---------- Ereignisse ----------
 function openList(list) {
+  if ($sheet.classList.contains('open')) closeSheet();
   state.list = { ...list, back: state.tab, y: document.getElementById('scroll').scrollTop };
   state.tab = 'stats';
   render();
@@ -1234,13 +1295,16 @@ async function onAction(el, x) {
   const a = el.dataset.action;
   if (a === 'list') {
     if (swipe) return;
-    const { from, to, sport, by, id, all } = el.dataset;
-    openList({ from, to, sport, by, id, all: Boolean(all) });
+    const { from, to, sport, by, id, all, mate, weekday } = el.dataset;
+    openList({ from, to, sport, by, id, mate, weekday, all: Boolean(all) });
     return;
   }
   if (a === 'list-open') { state.list.id = state.list.id === el.dataset.id ? null : el.dataset.id; render(); await run(loadPhotos); return; }
   if (a === 'list-all') { state.list.all = Boolean(el.dataset.all); state.list.id = null; render(); scrollTop(); return; }
   if (a === 'list-back') { const { y, back } = state.list; state.list = null; state.tab = back; render(); document.getElementById('scroll').scrollTop = y; return; }
+  if (a === 'records') { recordsSheet(el.dataset.kind); return; }
+  if (a === 'recap') { openRecap(Number(el.dataset.year)); return; }
+  if (a === 'recap-go') { recapGo(Number(el.dataset.d)); return; }
   if (a === 'range') { state.statsRange = el.dataset.range; state.statsAnchor = null; render(); return; }
   if (a === 'shift') {
     const pager = document.getElementById('pager');
@@ -1306,6 +1370,7 @@ async function onAction(el, x) {
   if (a === 'manual') { if (!swipe) sessionSheet('manual', null, el.dataset.day); return; }
   if (a === 'stats-at') { // Woche, Monat oder Jahr in der Statistik öffnen
     if (swipe) return;
+    if ($sheet.classList.contains('open')) closeSheet();
     Object.assign(state, { list: null, tab: 'stats', statsRange: el.dataset.range, statsAnchor: el.dataset.at ? dayDate(el.dataset.at) : null });
     render();
     scrollTop();
