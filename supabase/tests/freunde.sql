@@ -104,3 +104,13 @@ select t.ok((select count(distinct user_id) from public.sessions) = 0 and (selec
 set role anon;
 select t.fails('select * from public.people()', 'Personenliste ohne Anmeldung');
 select t.fails('select * from public.profiles', 'Profile ohne Anmeldung');
+
+-- Favoriten: nur eigene, nur bekannte Form
+reset role; select t.as('Ben K.'); set role authenticated;
+update public.profiles set favorites = '["gym", "snowboard"]' where id = t.id('Ben');
+select t.ok((select favorites from public.profiles where id = t.id('Ben')) = '["gym", "snowboard"]', 'eigene Favoriten speichern');
+update public.profiles set favorites = '["run"]' where id = t.id('Lena');
+select t.ok((select favorites from public.profiles where id = t.id('Lena')) is null, 'fremde Favoriten bleiben');
+select t.fails(format('update public.profiles set favorites = %L where id = t.id(''Ben'')', f), 'Favoriten abgelehnt: ' || f)
+  from unnest(array['[]', '{}', '"gym"', '["<b>"]', '[1]', '["a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a"]']) f;
+reset role;
