@@ -145,6 +145,9 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .feed-top { display: flex; align-items: center; justify-content: space-between; margin: 10px 2px 14px; }
 .day-head { font-size: 0.95rem; font-weight: 700; color: var(--ink-2); margin: 20px 4px 10px; }
 .post { background: var(--surface); border-radius: var(--radius); overflow: hidden; margin-bottom: 14px; box-shadow: 0 1px 2px rgba(24, 22, 31, 0.04); }
+.post-round { display: flex; align-items: center; gap: 8px; padding: 12px 14px 0; }
+.post-round b { font-family: var(--round); font-size: 1.5rem; font-weight: 800; line-height: 1.1; color: var(--c); font-variant-numeric: tabular-nums; }
+.post-round span { background: var(--surface-2); color: var(--ink-2); font-size: 0.8rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; }
 .post header { display: flex; align-items: center; gap: 10px; padding: 12px 14px; }
 .post-who { display: grid; line-height: 1.25; flex: 1; }
 .post-who span { font-size: 0.86rem; color: var(--ink-2); }
@@ -261,6 +264,12 @@ input:focus, textarea:focus, select:focus { border-color: var(--lilac); box-shad
 .pick-dot { width: 40px; height: 40px; border-radius: 50%; background: var(--lilac-soft); color: var(--lilac-deep); display: grid; place-items: center; font-family: var(--round); font-weight: 800; }
 
 /* Overlays */
+.ask { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; padding: 24px; }
+.ask-card { position: relative; width: 100%; max-width: 340px; background: var(--surface); border-radius: 26px; padding: 22px 20px 20px; animation: fade 0.15s; }
+.ask-card h2 { font-size: 1.15rem; text-align: center; margin-bottom: 10px; }
+.ask-row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 2px; font-weight: 500; }
+.ask-row + .ask-row { border-top: 1px solid var(--line); }
+.ask-row b { font-family: var(--round); font-weight: 800; white-space: nowrap; }
 #sheet { position: fixed; inset: 0; z-index: 50; pointer-events: none; }
 #sheet.open { pointer-events: auto; }
 .backdrop { position: absolute; inset: 0; background: rgba(24, 22, 31, 0.38); animation: fade 0.2s; }
