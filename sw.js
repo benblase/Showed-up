@@ -1,24 +1,38 @@
 // Service Worker: hält die App-Dateien offline vor. Daten kommen immer live von Supabase.
-// Bei jeder Code-Änderung CACHE hochzählen, damit die iPhones die neue Version laden.
-const CACHE = 'showedup-v28';
-const SHELL = [
-  './', 'index.html', 'styles.css', 'app.js', 'api.js', 'demo-api.js', 'sports.js', 'icons.js', 'recap.js', 'config.js', 'fonts/archivo.woff2',
-  'vendor/supabase.js', 'manifest.webmanifest', 'icons/apple-touch-icon.png', 'icons/icon-192.png',
-];
+// Jede Version hat eigene Adressen (?v=…), damit sich alte und neue Dateien nie mischen.
+// Hochzählen mit: node set-version.mjs <Version>
+const V = 29;
+const CACHE = `showedup-v${V}`;
+const CODE = ['styles.css', 'app.js', 'api.js', 'demo-api.js', 'sports.js', 'icons.js', 'recap.js', 'config.js', 'fonts/archivo.woff2', 'vendor/supabase.js'];
+const FIXED = ['manifest.webmanifest', 'icons/apple-touch-icon.png', 'icons/icon-192.png'];
 
-self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
-});
-self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys()
-    .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
-    .then(() => self.clients.claim()));
-});
-// Eigene Dateien kommen sofort vom Gerät. Eine neue Version holt der Browser über diese Datei (CACHE),
+async function install() {
+  const page = await fetch(`index.html?v=${V}`, { cache: 'reload' });
+  // Liefert der Server noch die vorige Seite, bricht das Update ab und läuft beim nächsten Öffnen neu
+  if (!page.ok || !(await page.clone().text()).includes(`app.js?v=${V}"`)) throw new Error('Neue Version noch nicht vollständig');
+  const c = await caches.open(CACHE);
+  await c.addAll([...CODE.map((u) => `${u}?v=${V}`), ...FIXED].map((u) => new Request(u, { cache: 'reload' })));
+  await c.put('index.html', page);
+  await self.skipWaiting();
+}
+self.addEventListener('install', (e) => { e.waitUntil(install()); });
+
+// Die vorige Version bleibt liegen, bis die nächste kommt: eine noch ladende Seite bekommt ihre Dateien weiter
+async function activate() {
+  const num = (k) => Number(k.slice('showedup-v'.length));
+  const old = (await caches.keys()).filter((k) => /^showedup-v\d+$/.test(k) && k !== CACHE).sort((a, b) => num(b) - num(a));
+  await Promise.all(old.slice(1).map((k) => caches.delete(k)));
+  await self.clients.claim();
+}
+self.addEventListener('activate', (e) => { e.waitUntil(activate()); });
+
+// Eigene Dateien kommen sofort vom Gerät. Eine neue Version holt der Browser über diese Datei (V),
 // app.js lädt dann einmal neu.
+async function answer(req) {
+  const c = await caches.open(CACHE);
+  return (await c.match(req.mode === 'navigate' ? 'index.html' : req)) || (req.mode !== 'navigate' && await caches.match(req)) || fetch(req);
+}
 self.addEventListener('fetch', (e) => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  const wanted = e.request.mode === 'navigate' ? 'index.html' : e.request;
-  e.respondWith(caches.open(CACHE).then((c) => c.match(wanted)).then((hit) => hit || fetch(e.request)));
+  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  e.respondWith(answer(e.request));
 });
