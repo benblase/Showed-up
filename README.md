@@ -3,7 +3,7 @@
 Trainings-Tracker als Web-App (PWA). Kein Build-Schritt.
 
 - Die App liegt im Hauptordner (`index.html`, `app.js` und so weiter). GitHub Pages veröffentlicht ihn bei jedem Push auf `main`.
-- `supabase/setup.sql`: Datenbank, Zugriffsregeln und Fotospeicher. Danach die Dateien in `supabase/migrations/` einspielen.
+- `supabase/setup.sql`: Datenbank, Zugriffsregeln und Fotospeicher.
 - `supabase/functions/first-login/`: legt beim ersten Login das Passwort fest, einmal pro freigegebener E-Mail.
 
 ## Zugriff
