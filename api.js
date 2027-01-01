@@ -3,9 +3,29 @@
 const BUCKET = 'checkins';
 
 export function createSupabaseApi(cfg) {
-  const sb = window.supabase.createClient(cfg.url, cfg.anonKey, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+  // Die Supabase-Bibliothek lädt erst beim ersten Zugriff, damit die App vorher schon steht
+  let sb;
+  let connecting = null;
+  let signedOut = null;
+  const loadLibrary = () => new Promise((res, rej) => {
+    const el = document.createElement('script');
+    el.src = `vendor/supabase.js${new URL(import.meta.url).search}`;
+    el.onload = res;
+    el.onerror = () => { el.remove(); rej(new Error('Load failed')); };
+    document.head.append(el);
   });
+  async function connect() {
+    if (!window.supabase) await loadLibrary();
+    sb = window.supabase.createClient(cfg.url, cfg.anonKey, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+    });
+    sb.auth.onAuthStateChange((event) => {
+      if (event !== 'SIGNED_OUT') return;
+      localStorage.removeItem(ME);
+      setTimeout(() => signedOut?.(), 0);
+    });
+  }
+  const connected = () => (connecting ||= connect().catch((e) => { connecting = null; throw e; }));
 
   const check = ({ data, error }) => {
     if (error) throw error;
@@ -46,20 +66,16 @@ export function createSupabaseApi(cfg) {
 
   const COMMENT_COLS = 'id, session_id, user_id, body, created_at';
   const COLS = 'id, user_id, started_at, ended_at, note, photo_path, sport, details';
-  return {
+  const local = {
     // Ohne Netz und ohne Warten: war dieses Gerät zuletzt angemeldet?
     // Ist die Anmeldung wirklich ungültig, meldet onSignedOut das kurz danach.
     rememberedUser() {
       const key = `sb-${new URL(cfg.url).hostname.split('.')[0]}-auth-token`;
       return localStorage.getItem(key) ? localStorage.getItem(ME) : null;
     },
-    onSignedOut(fn) {
-      sb.auth.onAuthStateChange((event) => {
-        if (event !== 'SIGNED_OUT') return;
-        localStorage.removeItem(ME);
-        setTimeout(fn, 0);
-      });
-    },
+    onSignedOut(fn) { signedOut = fn; },
+  };
+  const remote = {
     async currentUser() {
       const { data } = await sb.auth.getSession();
       if (!data.session) return null;
@@ -76,7 +92,7 @@ export function createSupabaseApi(cfg) {
       }
       if (error) throw error;
       const id = await myProfile();
-      if (!id) { await this.logout(); throw new Error('Diese E-Mail ist nicht freigeschaltet.'); }
+      if (!id) { await remote.logout(); throw new Error('Diese E-Mail ist nicht freigeschaltet.'); }
       return id;
     },
     async logout() {
@@ -174,4 +190,6 @@ export function createSupabaseApi(cfg) {
       return out;
     },
   };
+  for (const [name, fn] of Object.entries(remote)) local[name] = async (...args) => { await connected(); return fn(...args); };
+  return local;
 }

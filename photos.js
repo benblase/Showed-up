@@ -1,0 +1,161 @@
+// Fotos: jedes Bild wird einmal geladen und bleibt danach auf dem Gerät (Cache Storage, wird beim Abmelden gelöscht).
+// Im HTML steht nur ein Platzhalter mit data-photo="<Pfad>". fill() setzt das Bild hinein,
+// bei data-lazy erst kurz bevor es ins Blickfeld kommt.
+const STORE = 'showedup-fotos'; // kein „showedup-v…“, diese Speicher räumt sw.js auf
+const KEEP = 60; // so viele Bilder bleiben griffbereit im Arbeitsspeicher
+const AT_ONCE = 6;
+const AHEAD = 1800; // so viele Pixel vor dem Blickfeld beginnt das Laden
+
+// sign(pfade) liefert { Pfad: Adresse }, die Adressen gelten 24 Stunden
+export function createPhotos(sign) {
+  const urls = new Map(); // Pfad -> Adresse im Arbeitsspeicher, zuletzt benutzte hinten
+  const loading = new Map();
+  const links = new Map();
+  const near = new Set(); // Bilder in der Nähe des Blickfelds
+  let round = 0; // zählt beim Abmelden hoch, damit laufende Downloads nichts mehr ablegen
+
+  const key = (path) => new URL(`foto/${path}`, document.baseURI).href;
+  const store = async () => { try { return await window.caches?.open(STORE); } catch { return null; } };
+
+  // Adressen gesammelt holen: ein Aufruf für alle Bilder, die gleichzeitig gebraucht werden
+  let batch = null;
+  async function link(path) {
+    const known = links.get(path);
+    if (known && Date.now() - known.at < 20 * 3600e3) return known.url;
+    if (!batch) {
+      const b = batch = { paths: new Set() };
+      b.done = new Promise((res) => { setTimeout(res, 10); }).then(() => { batch = null; return sign([...b.paths]); })
+        .then((out) => { for (const p in out) links.set(p, { url: out[p], at: Date.now() }); });
+    }
+    batch.paths.add(path);
+    await batch.done;
+    return links.get(path)?.url;
+  }
+
+  let active = 0;
+  const waiting = [];
+  async function slot(fn) {
+    if (active >= AT_ONCE) await new Promise((res) => { waiting.push(res); });
+    active++;
+    try { return await fn(); } finally { active--; waiting.shift()?.(); }
+  }
+
+  function keep(path, url) {
+    urls.set(path, url);
+    if (urls.size <= KEEP) return url;
+    const used = new Set([...document.querySelectorAll('img[src^="blob:"]')].map((i) => i.src));
+    for (const [p, u] of urls) {
+      if (urls.size <= KEEP) break;
+      if (p === path || used.has(u)) continue;
+      urls.delete(p);
+      URL.revokeObjectURL(u);
+    }
+    return url;
+  }
+
+  // needed(): false, wenn das Bild inzwischen weit weg gescrollt ist
+  async function load(path, needed) {
+    const mine = round;
+    const c = await store();
+    const hit = await c?.match(key(path));
+    if (hit) { const blob = await hit.blob(); return mine === round ? keep(path, URL.createObjectURL(blob)) : null; }
+    return slot(async () => {
+      if (mine !== round || !needed()) return null;
+      const url = await link(path);
+      if (!url) return null;
+      if (!url.startsWith('http')) return keep(path, url); // Demo
+      const res = await fetch(url);
+      if (!res.ok) { links.delete(path); return null; }
+      const blob = await res.blob();
+      if (mine !== round) return null;
+      save(c, path, blob);
+      return keep(path, URL.createObjectURL(blob));
+    });
+  }
+  const save = (c, path, blob) => c?.put(key(path), new Response(blob, { headers: { 'content-type': blob.type || 'image/jpeg' } })).catch(() => {}); // Speicher voll: dann ohne
+  function get(path, needed = () => true) {
+    const known = urls.get(path);
+    if (known) { urls.delete(path); urls.set(path, known); return known; }
+    if (!loading.has(path)) loading.set(path, load(path, needed).catch(() => null).finally(() => loading.delete(path)));
+    return loading.get(path);
+  }
+
+  const filled = (el) => Boolean(el.firstElementChild);
+  function set(el, url) {
+    const img = new Image();
+    img.alt = el.dataset.alt || '';
+    img.decoding = 'async';
+    img.src = url;
+    el.replaceChildren(img);
+  }
+  function show(el, needed) {
+    const path = el.dataset.photo;
+    const url = get(path, needed);
+    if (typeof url === 'string') { set(el, url); return; }
+    url.then((u) => { if (u && !filled(el) && (!needed || needed())) set(el, u); });
+  }
+
+  let io = null;
+  let root = null;
+  function watch(el, box) {
+    const scroll = (box || el).closest('.scroll');
+    if (!scroll) { show(el); return; }
+    if (root !== scroll) {
+      io?.disconnect();
+      near.clear();
+      root = scroll;
+      io = new IntersectionObserver((entries) => {
+        for (const { target: t, isIntersecting } of entries) {
+          if (isIntersecting) { near.add(t); if (!filled(t)) show(t, () => near.has(t)); continue; }
+          near.delete(t);
+          if (!t.isConnected) io.unobserve(t);
+          else if (!scroll.classList.contains('off')) t.replaceChildren(); // weit weg: Arbeitsspeicher freigeben. Im ausgeblendeten Tab bleibt es stehen
+        }
+      }, { root, rootMargin: `${AHEAD}px 0px` });
+    }
+    if (near.has(el)) show(el, () => near.has(el));
+    else { if (urls.has(el.dataset.photo)) show(el); io.observe(el); }
+  }
+
+  // Räumt iOS die Bilder im Hintergrund aus dem Arbeitsspeicher, noch einmal vom Gerät holen
+  document.addEventListener('error', (e) => {
+    const el = e.target.closest?.('[data-photo]');
+    if (!el || el.dataset.retried) return;
+    el.dataset.retried = '1';
+    if (urls.get(el.dataset.photo) === e.target.src) urls.delete(el.dataset.photo);
+    el.replaceChildren();
+    show(el);
+  }, true);
+
+  return {
+    // Alle Bilder unterhalb von el einsetzen, auch solche, die vorher nicht geladen werden konnten
+    // box: wo el gleich eingehängt wird, wenn es noch nicht im Dokument steht
+    fill(el, box) {
+      for (const x of el.querySelectorAll('[data-photo]')) {
+        if (filled(x)) continue;
+        if ('lazy' in x.dataset) watch(x, box); else show(x);
+      }
+    },
+    get, // Adresse, wenn das Bild bereitliegt, sonst ein Versprechen darauf
+    async prefetch(paths) { for (const p of paths) await get(p); },
+    // Gerade aufgenommenes Foto: liegt schon vor, kein Download nötig
+    async put(path, blob) {
+      if (!path || !blob) return;
+      keep(path, URL.createObjectURL(blob));
+      save(await store(), path, blob);
+    },
+    // Gelöschte und ersetzte Fotos wegräumen
+    async prune(paths) {
+      const valid = new Set(paths.map(key));
+      const c = await store();
+      for (const req of (await c?.keys()) || []) if (!valid.has(req.url)) await c.delete(req);
+    },
+    async clear() {
+      round++;
+      for (const u of urls.values()) URL.revokeObjectURL(u);
+      urls.clear();
+      links.clear();
+      try { await window.caches?.delete(STORE); } catch { /* egal */ }
+    },
+  };
+}
