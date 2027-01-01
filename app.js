@@ -1,10 +1,10 @@
-import { createSupabaseApi } from './api.js?v=32';
-import { createDemoApi } from './demo-api.js?v=32';
-import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=32';
-import { ICON, sportIcon } from './icons.js?v=32';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=32';
+import { createSupabaseApi } from './api.js?v=33';
+import { createDemoApi } from './demo-api.js?v=33';
+import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=33';
+import { ICON, sportIcon } from './icons.js?v=33';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=33';
 
-const VERSION = '1.13.1';
+const VERSION = '1.13.2';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -279,9 +279,13 @@ const peopleLinks = (s) => joinNames(peopleOf(s).map((n, i) => {
 // Kennzahl: Beschriftung oben, Zahl darunter
 const metric = (label, value) => `<div class="metric"><span>${label}</span><b>${value}</b></div>`;
 const dec1 = (n) => (Math.round(n * 10) / 10).toFixed(1).replace('.', ',');
-const trains = (s, short = false) => `<small class="trains"><span>${sportIcon(s.sport)}${short ? '' : esc(sportName(s.sport))}</span>${timer(s)}</small>`;
-const livePills = () => state.profiles.filter((p) => p.id !== state.user.id && activeOf(p.id)).map((p) =>
-  `<button class="live-pill" data-action="person" data-id="${p.id}" style="--c:${colorOf(p.id)}">${avatar(p.id)}<span>${esc(p.display_name)}${trains(activeOf(p.id))}</span><span class="pulse"></span></button>`).join('');
+const trains = (s) => `<small class="trains"><span>${sportIcon(s.sport)}${esc(sportName(s.sport))}</span>${timer(s)}</small>`;
+// Grünes Banner: wer gerade trainiert, was und wie lange schon
+function liveBanner(p) {
+  const s = activeOf(p.id);
+  return `<button class="live-banner" data-action="person" data-id="${p.id}">${avatar(p.id)}<span class="lb-who"><b>${esc(p.display_name)}</b><span>${sportIcon(s.sport)}<span>${esc(sportName(s.sport))}</span></span></span><span class="lb-time"><em>Live</em>${timer(s)}</span></button>`;
+}
+const livePills = () => state.profiles.filter((p) => p.id !== state.user.id && activeOf(p.id)).map(liveBanner).join('');
 
 // Alles, was an einem Tag war: { 'JJJJ-MM-TT': { n, mins, sport } }
 const dayCache = new WeakMap();
@@ -420,12 +424,13 @@ function sportsCard(uid) {
 function crewCard(ws) {
   if (state.profiles.length < 2) return '';
   const rank = (p) => (activeOf(p.id) ? 2 : 0) + (p.id === state.user.id ? 1 : 0);
-  return `<h3 class="section">Deine Crew</h3><section class="card list crew">${[...state.profiles].sort((a, b) => rank(b) - rank(a)).map((p) => {
+  const sorted = [...state.profiles].sort((a, b) => rank(b) - rank(a));
+  const resting = sorted.filter((p) => !activeOf(p.id)).map((p) => {
     const days = daysOf(p.id);
-    const active = activeOf(p.id);
     const dots = nums(7).map((_, i) => { const date = addDays(ws, i); return `<i class="${dayClass(days[dayKey(date)], date)}"></i>`; }).join('');
-    return `<button class="row" data-action="person" data-id="${p.id}" style="--c:${colorOf(p.id)}"><span class="face">${avatar(p.id)}${active ? '<span class="pulse"></span>' : ''}</span><span class="crew-name">${esc(p.display_name)}${active ? trains(active, true) : ''}</span><span class="wdots">${dots}</span><b>${daysShowed(p.id, ws, addDays(ws, 7)).size}/${goalOf(p.id)}</b></button>`;
-  }).join('')}</section>`;
+    return `<button class="row" data-action="person" data-id="${p.id}" style="--c:${colorOf(p.id)}">${avatar(p.id)}<span class="crew-name">${esc(p.display_name)}</span><span class="wdots">${dots}</span><b>${daysShowed(p.id, ws, addDays(ws, 7)).size}/${goalOf(p.id)}</b></button>`;
+  }).join('');
+  return `<h3 class="section">Deine Crew</h3>${sorted.filter((p) => activeOf(p.id)).map(liveBanner).join('')}${resting ? `<section class="card list crew">${resting}</section>` : ''}`;
 }
 
 // Feed: Fotos von allen, neueste zuerst
