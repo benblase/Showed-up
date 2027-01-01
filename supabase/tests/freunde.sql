@@ -35,19 +35,29 @@ insert into t.ids select 's' || p.display_name, s.id from public.sessions s join
 insert into storage.objects (bucket_id, name) select 'checkins', id || '/a.jpg' from public.profiles;
 insert into public.comments (session_id, user_id, body) values (t.id('sLena'), t.id('Ozan'), 'hi'), (t.id('sLena'), t.id('Ben'), 'yo');
 
+-- Altes und Fotos: je ein Training vor und nach dem Stichtag, mit Foto
+insert into public.sessions (user_id, started_at, ended_at, photo_path) select id, x.at, x.at, id || '/' || x.n || '.jpg'
+  from public.profiles, (values ('alt', timestamptz '2026-12-24 23:59:59+01'), ('neu', timestamptz '2026-12-25 00:00+01')) x(n, at);
+insert into storage.objects (bucket_id, name) select 'checkins', id || '/' || n || '.jpg' from public.profiles, unnest(array['alt', 'neu', 'avatar-1']) n;
+insert into t.ids select n || p.display_name, s.id from public.sessions s join public.profiles p on p.id = s.user_id, unnest(array['alt', 'neu']) n where s.photo_path = p.id || '/' || n || '.jpg';
+insert into public.comments (session_id, user_id, body) values (t.id('altBen'), t.id('Ben'), 'alter Kommentar');
+insert into public.reactions (session_id, user_id, emoji) values (t.id('altBen'), t.id('Ben'), 'x');
+create function t.sees(k text) returns boolean language sql as $$ select exists (select 1 from public.sessions where id = t.id(k)) $$;
+create function t.photo(k text, n text) returns boolean language sql as $$ select exists (select 1 from storage.objects where name = t.id(k) || '/' || n || '.jpg') $$;
 set role authenticated;
 select t.as('Ben');
 select t.ok((select count(*) from public.profiles) = 2 and t.rel('Lena') = 'friend', 'Ben und Lena sind verbunden');
 select t.ok((select count(*) from public.private_notes) = 1, 'Ben sieht die Chat-Texte');
 update public.private_notes set note = 'neu';
 select t.ok((select note from public.private_notes) = 'neu', 'Ben ändert seinen Chat-Text');
-select t.ok((select array_agg(body) from public.comments) = '{yo}', 'Kommentar von Nicht-Freund ist unsichtbar');
+select t.ok(t.sees('altBen') and t.sees('altLena') and t.photo('Lena', 'alt') and t.photo('Lena', 'avatar-1'), 'Ben und Lena sehen Altes samt Fotos');
+select t.ok((select array_agg(body order by body) from public.comments) = '{alter Kommentar,yo}', 'Kommentar von Nicht-Freund ist unsichtbar');
 select t.fails('select * from private.friendships', 'Tabelle friendships lesen');
 select t.fails('select * from private.members', 'E-Mails lesen');
 select t.fails('select * from private.signups', 'Registrierungen lesen');
 select t.fails($$select * from public.open_signup('z@x.de','Z','9')$$, 'open_signup als Nutzer');
 select t.as('Ozan');
-select t.ok((select count(*) from public.profiles) = 1 and (select count(distinct user_id) from public.sessions) = 1 and (select count(*) from storage.objects) = 1, 'Fremder sieht nur sich');
+select t.ok((select count(*) from public.profiles) = 1 and (select count(distinct user_id) from public.sessions) = 1 and (select count(distinct split_part(name, '/', 1)) from storage.objects) = 1, 'Fremder sieht nur sich');
 select t.ok((select count(*) from public.comments) = 0, 'Fremder sieht keine Kommentare');
 select t.ok((select count(*) from public.people()) = 3, 'Fremder sieht die Personenliste');
 select t.fails($$insert into public.comments (session_id, user_id, body) values (t.id('sBen'), t.id('Ozan'), 'x')$$, 'Kommentar an fremder Session');
@@ -69,7 +79,15 @@ select t.ok(t.rel('Ozan') = 'none', 'nach Ablehnung keine neue Anfrage möglich'
 select t.ok(public.ask_friend(t.id('Ozan')) = 'sent', 'Ben fragt selbst an');
 select t.as('Ozan');
 select t.ok(public.ask_friend(t.id('Ben')) = 'friend', 'beide wollen: verbunden');
-select t.ok((select count(distinct user_id) from public.sessions) = 2 and (select count(*) from storage.objects) = 2, 'Ozan sieht Ben, nicht Lena');
+select t.ok((select count(distinct user_id) from public.sessions) = 2 and (select count(distinct split_part(name, '/', 1)) from storage.objects) = 2, 'Ozan sieht Ben, nicht Lena');
+select t.ok(t.sees('neuBen') and t.photo('Ben', 'neu') and t.photo('Ben', 'avatar-1'), 'Freund sieht Neues samt Foto und Profilbild');
+select t.ok(not t.sees('altBen') and not t.photo('Ben', 'alt') and not t.photo('Ben', 'a'), 'Freund sieht Altes und lose Fotos nicht');
+select t.ok((select count(*) from public.comments where session_id = t.id('altBen')) + (select count(*) from public.reactions) = 0, 'Freund sieht alte Kommentare und Reaktionen nicht');
+select t.ok(t.sees('altOzan') and t.photo('Ozan', 'alt'), 'Ozan sieht eigenes Altes');
+select t.fails($$insert into public.comments (session_id, user_id, body) values (t.id('altBen'), t.id('Ozan'), 'x')$$, 'Freund kommentiert Altes');
+select t.as('Ben');
+select t.ok(t.sees('altOzan'), 'Ben sieht Altes von Ozan');
+select t.as('Ozan');
 insert into public.comments (session_id, user_id, body) values (t.id('sBen'), t.id('Ozan'), 'stark');
 select t.ok((select count(*) from public.private_notes) = 0 and (select count(*) from public.sessions where note is not null) = 0, 'Freund sieht die Chat-Texte nicht');
 select public.remove_friend(t.id('Ben'));
