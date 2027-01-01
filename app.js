@@ -3,7 +3,7 @@ import { createDemoApi } from './demo-api.js';
 import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js';
 import { ICON, sportIcon } from './icons.js';
 
-const VERSION = '1.6.0';
+const VERSION = '1.6.1';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -498,17 +498,17 @@ function statsView() {
   const longest = all.reduce((a, s) => (minutesOf(s) > (a ? minutesOf(a) : 0) ? s : a), null);
   const farthest = all.reduce((a, s) => ((Number(s.details?.distance_km) || 0) > (Number(a?.details?.distance_km) || 0) ? s : a), null);
   let best = { v: 0, w: null };
-  for (let w = startOfWeek(addDays(now, -7 * 52)); w <= now; w = addDays(w, 7)) {
+  for (let w = startOfWeek(all.length ? whenOf(all[all.length - 1]).t : now); w <= now; w = addDays(w, 7)) {
     const v = daysShowed(uid, w, addDays(w, 7)).size;
     if (v > best.v) best = { v, w };
   }
-  const when = (d) => new Date(d).toLocaleDateString('de-DE', { day: 'numeric', month: 'long' });
+  const when = (d) => new Date(d).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' });
   const rec = (label, sub, value, attrs) => `<button class="row" data-action="list" ${attrs}><span>${label}<small>${sub}</small></span><b>${value}${ICON.next}</b></button>`;
   const one = (x) => `data-from="${whenOf(x).day}" data-to="${dayKey(addDays(x.started_at, 1))}" data-id="${x.id}"`;
   const records = [
     longest && rec('Längste Session', `${sportById(longest.sport).label}, ${when(longest.started_at)}`, fmtDur(minutesOf(longest)), one(longest)),
     farthest && Number(farthest.details?.distance_km) > 0 && rec('Weiteste Strecke', `${sportById(farthest.sport).label}, ${when(farthest.started_at)}`, fmtKm(Number(farthest.details.distance_km)), one(farthest)),
-    best.w && rec('Beste Woche', `KW ${isoWeek(best.w)}`, `${best.v} ${best.v === 1 ? 'Tag' : 'Tage'}`, `data-from="${dayKey(best.w)}" data-to="${dayKey(addDays(best.w, 7))}"`),
+    best.w && rec('Beste Woche', `KW ${isoWeek(best.w)} ${addDays(best.w, 3).getFullYear()}`, `${best.v} ${best.v === 1 ? 'Tag' : 'Tage'}`, `data-from="${dayKey(best.w)}" data-to="${dayKey(addDays(best.w, 7))}"`),
   ].filter(Boolean).join('');
 
   return `<div class="seg seg3" role="tablist">
