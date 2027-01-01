@@ -1,6 +1,6 @@
 /* Showed Up · Tanne, Limette, Weiß
    Tanne (--accent) für Aktivität und Aktionen, Limette (--pop) nur als Glanzpunkt. Alle Farben stehen hier oben. */
-@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=31) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=32) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
 :root {
   --bg: #f4f4f2;
   --surface: #ffffff;
@@ -344,10 +344,24 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
 .stepper input { margin: 0; text-align: center; font-weight: 800; font-size: 1.2rem; width: 70px; }
 .version { text-align: center; color: #8a8a8e; font-size: 0.75rem; margin-top: 20px; }
 
+/* Freunde */
+.round-btn { position: relative; }
+.round-btn .count { position: absolute; top: -3px; right: -3px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--danger); color: #fff; font: 700 0.75rem/20px var(--display); text-align: center; }
+.friends .row { justify-content: flex-start; gap: 10px; }
+.friends .row > span:not(.avatar) { flex: 1; font-weight: 600; overflow-wrap: anywhere; }
+.friends .row > .avatar { display: grid; }
+.friends .btn.sm { flex: none; }
+.request { display: grid; justify-items: center; text-align: center; padding-top: 22px; }
+.request .avatar { width: 72px; height: 72px; font-size: 1.8rem; margin-bottom: 14px; }
+.request p { margin: 8px 12px 10px; color: var(--ink-2); }
+.request .link { margin-top: 8px; }
+.btn.block.first { margin-top: 0; }
+
 /* Erster Start */
 .auth { height: 100%; overflow-y: auto; display: flex; flex-direction: column; justify-content: safe center; padding: calc(var(--safe-top) + 20px) 22px calc(var(--safe-bottom) + 20px); max-width: 440px; margin: 0 auto; }
 .logo-big { font-family: var(--display); font-size: 2.8rem; font-weight: 800; line-height: 1; color: var(--accent); margin-bottom: 8px; }
 .auth h2 { margin-bottom: 6px; }
+.auth > .link { align-self: center; }
 
 /* Overlays */
 .ask { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; padding: 24px; }

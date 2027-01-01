@@ -1,6 +1,15 @@
 // Datenzugriff auf Supabase. Die App spricht nur über dieses Objekt mit der Datenbank.
-// Login mit E-Mail und Passwort. Nur vorab freigegebene E-Mails haben Zugriff (Tabelle private.members).
+// Login mit E-Mail und Passwort. Jede Person sieht nur sich und bestätigte Freunde, das regelt die Datenbank.
 const BUCKET = 'checkins';
+const SIGNUP_ERRORS = {
+  closed: 'Neue Konten sind gerade nicht möglich.',
+  busy: 'Gerade melden sich zu viele an. Bitte später erneut versuchen.',
+  taken: 'Zu dieser E-Mail gibt es schon ein Konto.',
+  name_taken: 'Den Namen gibt es schon. Nimm zum Beispiel einen Buchstaben dazu.',
+  name: 'Der Name geht so nicht, höchstens 30 normale Zeichen.',
+  email: 'Die E-Mail stimmt nicht.',
+  password: 'Das Passwort geht nicht. Nimm ein anderes mit mindestens 8 Zeichen.',
+};
 
 export function createSupabaseApi(cfg) {
   const sb = window.supabase.createClient(cfg.url, cfg.anonKey, {
@@ -66,18 +75,17 @@ export function createSupabaseApi(cfg) {
       return localStorage.getItem(ME) || myProfile();
     },
     async login(email, password) {
-      let { error } = await sb.auth.signInWithPassword({ email, password });
-      if (error && error.status >= 400 && error.status < 500 && error.status !== 429) {
-        // Erster Login dieser E-Mail: Passwort festlegen, dann anmelden
-        const res = await sb.functions.invoke('first-login', { body: { email, password } });
-        if (res.error) throw res.error;
-        if (!res.data?.claimed) throw new Error('E-Mail oder Passwort stimmt nicht.');
-        ({ error } = await sb.auth.signInWithPassword({ email, password }));
-      }
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error?.code === 'invalid_credentials') throw new Error('E-Mail oder Passwort stimmt nicht.');
       if (error) throw error;
       const id = await myProfile();
-      if (!id) { await this.logout(); throw new Error('Diese E-Mail ist nicht freigeschaltet.'); }
+      if (!id) { await this.logout(); throw new Error('Zu dieser E-Mail gibt es kein Profil.'); }
       return id;
+    },
+    async signup(email, password, name) {
+      const { status } = check(await sb.functions.invoke('signup', { body: { email, password, name } }));
+      if (status !== 'ok') throw new Error(SIGNUP_ERRORS[status] || 'Das hat nicht geklappt. Bitte später erneut versuchen.');
+      return this.login(email, password);
     },
     async logout() {
       localStorage.removeItem(ME);
@@ -86,6 +94,11 @@ export function createSupabaseApi(cfg) {
     async getProfiles() {
       return check(await sb.from('profiles').select('id, display_name, weekly_goal, created_at').order('created_at').order('id'));
     },
+    // Alle in der App: { id, display_name, relation: friend | sent | received | none, since }
+    async listPeople() { return check(await sb.rpc('people')); },
+    async askFriend(id) { return check(await sb.rpc('ask_friend', { p_id: id })); },
+    async answerFriend(id, accept) { return check(await sb.rpc('answer_friend', { p_id: id, p_accept: accept })); },
+    async removeFriend(id) { check(await sb.rpc('remove_friend', { p_id: id })); },
     async updateProfile(id, patch) {
       check(await sb.from('profiles').update(patch).eq('id', id));
     },
