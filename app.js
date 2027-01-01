@@ -1,10 +1,10 @@
-import { createSupabaseApi } from './api.js?v=37';
-import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=37';
-import { ICON, sportIcon } from './icons.js?v=37';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=37';
-import { createPhotos } from './photos.js?v=37';
+import { createSupabaseApi } from './api.js?v=38';
+import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=38';
+import { ICON, sportIcon } from './icons.js?v=38';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=38';
+import { createPhotos } from './photos.js?v=38';
 
-const VERSION = '1.16.0';
+const VERSION = '1.16.1';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -1202,18 +1202,32 @@ function friendsButton() {
   return `<button class="round-btn" data-action="friends" aria-label="Freunde${n ? `, ${n} ${n === 1 ? 'Anfrage' : 'Anfragen'}` : ''}">${ICON.friends}${n ? `<em class="count">${n}</em>` : ''}</button>`;
 }
 const letter = (name) => `<span class="avatar guest">${esc(name.slice(0, 1))}</span>`;
-function friendsView() {
-  const friends = state.profiles.filter((p) => p.id !== state.user.id);
-  const others = state.people.filter((p) => p.relation === 'sent' || p.relation === 'none');
+// Die Suche steht als eigener Abschnitt davor und bleibt beim Neuzeichnen stehen, sonst ginge die Tastatur zu
+function friendsView({ q = '' }) {
+  const plain = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const hit = (p) => plain(p.display_name).includes(plain(q.trim()));
+  const friends = state.profiles.filter((p) => p.id !== state.user.id).filter(hit);
+  const asked = requests().filter(hit);
+  const others = state.people.filter((p) => p.relation === 'sent' || p.relation === 'none').filter(hit);
   const block = (title, rows) => (rows.length ? `<h3 class="section">${title}</h3><section class="card list friends">${rows.join('')}</section>` : '');
-  const html = `${block('Anfragen', requests().map((p) => `<div class="row">${letter(p.display_name)}<span>${esc(p.display_name)}</span>
+  const html = `<label class="search">${ICON.search}<input type="search" name="people" placeholder="Name suchen" aria-label="Name suchen" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search"></label>
+    ${block('Anfragen', asked.map((p) => `<div class="row">${letter(p.display_name)}<span>${esc(p.display_name)}</span>
       <button class="btn ghost sm" data-action="friend-answer" data-id="${p.id}" aria-label="${esc(p.display_name)} ablehnen">Ablehnen</button>
       <button class="btn primary sm" data-action="friend-answer" data-accept="1" data-id="${p.id}" aria-label="${esc(p.display_name)} annehmen">Annehmen</button></div>`))}
     ${block('Deine Crew', friends.map((p) => `<button class="row" data-action="person" data-id="${p.id}">${avatar(p.id)}<span>${esc(p.display_name)}</span><b>${ICON.next}</b></button>`))}
-    ${block('Auch dabei', others.map((p) => `<div class="row">${letter(p.display_name)}<span>${esc(p.display_name)}</span>${p.relation === 'sent'
+    ${block('Alle Accounts', others.map((p) => `<div class="row">${letter(p.display_name)}<span>${esc(p.display_name)}</span>${p.relation === 'sent'
     ? `<button class="btn ghost sm" data-action="friend-remove" data-id="${p.id}" aria-label="Anfrage an ${esc(p.display_name)} zurückziehen">Angefragt</button>`
-    : `<button class="btn primary sm" data-action="friend-ask" data-id="${p.id}" aria-label="${esc(p.display_name)} anfragen">Anfragen</button>`}</div>`))}`;
+    : `<button class="btn primary sm" data-action="friend-ask" data-id="${p.id}" aria-label="${esc(p.display_name)} zur Crew hinzufügen">Zur Crew hinzufügen</button>`}</div>`))}
+    ${q.trim() && !asked.length && !friends.length && !others.length ? '<section class="card no-hit">Niemand mit diesem Namen</section>' : ''}
+    ${q.trim() ? '' : `${others.length ? '' : '<h3 class="section">Alle Accounts</h3>'}<button class="btn outline block" data-action="invite">${ICON.plus}Freunde in die App einladen</button>`}`;
   return { title: 'Freunde', html };
+}
+async function invite() {
+  const url = location.origin + location.pathname;
+  try {
+    if (navigator.share) await navigator.share({ title: 'Showed Up', url });
+    else { await navigator.clipboard.writeText(url); toast('Link kopiert.'); }
+  } catch (e) { if (e.name !== 'AbortError') toast('Das Teilen hat nicht geklappt.', true); }
 }
 // Neue Anfrage: einmal als Hinweis zeigen, danach steht sie unter „Freunde“
 const ASKED = 'showedup-asked';
@@ -1916,6 +1930,7 @@ async function onAction(el, x) {
   }
   if (a === 'live') { liveSheet(); return; }
   if (a === 'friends') { openPage({ kind: 'friends' }); return; }
+  if (a === 'invite') { await invite(); return; }
   if (a === 'friend-ask') { await friendChange(() => api.askFriend(el.dataset.id)); return; }
   if (a === 'friend-answer') {
     const accept = Boolean(el.dataset.accept);
@@ -2143,6 +2158,11 @@ $sheet.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && ADD[e.target.name]) { e.preventDefault(); ADD[e.target.name](); }
   if (e.key === 'Enter' && e.target.name === 'cat_name') { e.preventDefault(); e.target.closest('.ask').answer('save'); }
   if (e.key === 'Enter' && e.target.name === 'title') { e.preventDefault(); e.target.blur(); } // Tastatur zu, nicht speichern
+});
+$app.addEventListener('input', (e) => {
+  if (e.target.name !== 'people' || topPage()?.kind !== 'friends') return;
+  topPage().q = e.target.value;
+  render();
 });
 $app.addEventListener('change', (e) => {
   const file = e.target.dataset.action === 'pick-avatar' && e.target.files?.[0];
