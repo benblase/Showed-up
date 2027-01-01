@@ -1,10 +1,10 @@
-import { createSupabaseApi } from './api.js?v=43';
-import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=43';
-import { ICON, sportIcon } from './icons.js?v=43';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=43';
-import { createPhotos } from './photos.js?v=43';
+import { createSupabaseApi } from './api.js?v=44';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=44';
+import { ICON, sportIcon } from './icons.js?v=44';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=44';
+import { createPhotos } from './photos.js?v=44';
 
-const VERSION = '1.17.2';
+const VERSION = '1.18.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -1312,6 +1312,7 @@ const DEVICES = {
     'Nimm beim Training dein Handy mit.',
   ] },
 };
+const DEVICES_ON = ['health']; // 'garmin' dazu, sobald das Datenfeld installiert werden kann (garmin/)
 const DEVICE_URL = `${window.SHOWED_UP_CONFIG?.url || ''}/functions/v1/device`;
 const copyRow = (text) => `<button type="button" class="copy-row" data-action="copy" data-text="${esc(text)}"><code>${esc(text)}</code><b>Kopieren</b></button>`;
 function devicesView({ list }) {
@@ -1323,7 +1324,7 @@ function devicesView({ list }) {
       <div class="device-btns"><button class="btn ${d ? 'ghost' : 'primary'}" data-action="device-new" data-kind="${kind}">${d ? 'Neuer Code' : 'Verbinden'}</button>
       ${d ? `<button class="btn ghost danger" data-action="device-remove" data-kind="${kind}">Trennen</button>` : ''}</div></section>`;
   };
-  return { title: 'Uhr und Health', html: list ? Object.keys(DEVICES).map(card).join('') : '<section class="card no-hit">Lädt …</section>' };
+  return { title: 'Uhr und Health', html: list ? DEVICES_ON.map(card).join('') : '<section class="card no-hit">Lädt …</section>' };
 }
 async function openDevices() {
   const page = { kind: 'devices', list: null };

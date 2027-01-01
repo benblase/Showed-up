@@ -132,11 +132,11 @@ $$ declare l private.live_sessions; begin
     perform private.end_live(l.session_id, l.seen_at);
   end loop;
 end $$;
--- Minütlich aufräumen, wo es pg_cron gibt (Supabase)
+-- Alle fünf Minuten aufräumen, wo es pg_cron gibt (Supabase)
 do $$ begin
   if exists (select 1 from pg_available_extensions where name = 'pg_cron') then
     create extension if not exists pg_cron;
-    perform cron.schedule('end-stale-live', '* * * * *', 'select private.end_stale_live()');
+    perform cron.schedule('end-stale-live', '*/5 * * * *', 'select private.end_stale_live()');
   end if;
 end $$;
 
