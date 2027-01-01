@@ -1,8 +1,8 @@
-import { createSupabaseApi } from './api.js';
-import { createDemoApi } from './demo-api.js';
-import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName, sportTitle } from './sports.js';
-import { ICON, sportIcon } from './icons.js';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js';
+import { createSupabaseApi } from './api.js?v=31';
+import { createDemoApi } from './demo-api.js?v=31';
+import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName, sportTitle } from './sports.js?v=31';
+import { ICON, sportIcon } from './icons.js?v=31';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=31';
 
 const VERSION = '1.13.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
@@ -1457,6 +1457,10 @@ function dropSession(id) {
   changed();
 }
 
+// Reaktionen und Kommentare sind Beiwerk: klappt das Laden nicht, bleibt der letzte Stand stehen
+async function loadSocial() {
+  try { return await api.listSocial(); } catch (e) { console.warn('Reaktionen und Kommentare nicht geladen', e); return {}; }
+}
 let refreshing = null;
 function refresh() {
   refreshing ||= load().finally(() => { refreshing = null; });
@@ -1469,7 +1473,7 @@ async function load() {
     let rev, profiles, sessions, social;
     do { // währenddessen etwas gespeichert? Dann ist die Antwort veraltet
       rev = state.rev;
-      [profiles, sessions, social] = await Promise.all([api.getProfiles(), api.listSessions(since), api.listSocial()]);
+      [profiles, sessions, social] = await Promise.all([api.getProfiles(), api.listSessions(since), loadSocial()]);
       if (state.user !== user) return;
     } while (rev !== state.rev);
     Object.assign(state, { profiles, sessions, ...social, loadError: null });
