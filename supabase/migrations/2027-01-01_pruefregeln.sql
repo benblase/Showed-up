@@ -31,3 +31,4 @@ revoke all on function private.may_upload(text) from public, anon;
 grant execute on function private.may_upload(text) to authenticated;
 alter policy "checkins_upload" on storage.objects with check (bucket_id = 'checkins' and (select private.may_upload(name)));
 update storage.buckets set file_size_limit = 2097152 where id = 'checkins';
+alter table public.profiles add constraint categories_size check (char_length(categories::text) <= 20000);
