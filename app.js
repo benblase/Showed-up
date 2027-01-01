@@ -2,7 +2,7 @@ import { createSupabaseApi } from './api.js';
 import { createDemoApi } from './demo-api.js';
 import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js';
 
-const VERSION = '1.5.0';
+const VERSION = '1.5.1';
 const ME_COLOR = '#7A66E6';
 const OTHER_COLORS = ['#E0644A', '#2E9C8F', '#C98A2B'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -106,15 +106,20 @@ function daysShowed(userId, from, to) {
   }
   return set;
 }
-// Direkt aufeinanderfolgende Trainings können als eine Session zählen: dann tragen sie denselben Schlüssel
+// Trainings am selben Tag können als eine Session zählen: dann tragen sie denselben Schlüssel
 // (details.group). Jedes Training bleibt ein eigener Eintrag, damit die Zeit pro Sportart stimmt.
 const groupKey = (s) => s.details?.group || s.id;
 const countSessions = (list) => new Set(list.map(groupKey)).size;
 const groupOf = (s) => state.sessions.filter((x) => x.id !== s.id && x.user_id === s.user_id && groupKey(x) === groupKey(s));
-const NEAR = 30 * 60000; // höchstens 30 Minuten Pause = direkt hintereinander
-function neighboursOf(userId, start, end, id) {
-  return state.sessions.filter((s) => s.user_id === userId && s.id !== id && s.ended_at && !s.details?.no_clock
-    && whenOf(s).t - end <= NEAR && start - Date.parse(s.ended_at) <= NEAR).reverse();
+// Andere Sessions desselben Tages, je Gruppe eine Liste ihrer Trainings, früheste zuerst
+function groupsOn(userId, day, exceptKey) {
+  const m = new Map();
+  for (const s of state.sessions) {
+    const key = groupKey(s);
+    if (s.user_id !== userId || !s.ended_at || key === exceptKey || whenOf(s).day !== day) continue;
+    m.set(key, [s, ...(m.get(key) || [])]);
+  }
+  return [...m.values()].sort((a, b) => whenOf(a[0]).t - whenOf(b[0]).t);
 }
 async function setGroup(list, group) {
   for (const s of list) {
@@ -684,7 +689,7 @@ function postMenu(btn) {
   const b = btn.getBoundingClientRect();
   const below = b.bottom + 170 < window.innerHeight;
   const s = state.sessions.find((x) => x.id === btn.dataset.id);
-  const joinable = s.details?.no_clock ? [] : neighboursOf(s.user_id, whenOf(s).t, Date.parse(s.ended_at), s.id).filter((x) => groupKey(x) !== groupKey(s));
+  const joinable = groupsOn(s.user_id, whenOf(s).day, groupKey(s));
   $sheet.innerHTML = `<div class="backdrop clear" data-action="close-sheet"></div>
     <div class="menu" role="menu" style="right:${Math.round(window.innerWidth - b.right)}px;${below ? `top:${Math.round(b.bottom)}px` : `bottom:${Math.round(window.innerHeight - b.top)}px`}">
       <button role="menuitem" data-action="edit" data-id="${btn.dataset.id}">Bearbeiten</button>
@@ -695,23 +700,23 @@ function postMenu(btn) {
   $sheet.classList.add('open');
 }
 
-// Alle Nachbarn (und die Session selbst samt ihrer Gruppe) unter einen Schlüssel bringen
-async function joinTo(near, s) {
-  const key = groupKey(near[0]);
-  const keys = new Set([...near, s].map(groupKey));
-  await setGroup(state.sessions.filter((x) => x.user_id === s.user_id && keys.has(groupKey(x)) && groupKey(x) !== key), key);
-}
-// Trainings direkt hintereinander: eine Session oder getrennt? Antwort 'one', 'two' oder '' (zurück zum Formular)
-function askJoin(list) {
+// Mehrere Trainings an einem Tag: eine Session oder getrennt?
+// Antwort: Schlüssel der Session, zu der es gehört, 'own' (eigene Session) oder '' (abgebrochen)
+function askJoin(item, groups) {
+  const names = (g) => joinNames([...new Set(g.map((x) => sportName(x.sport)))]);
+  const clock = (g) => (g[0].details?.no_clock ? '' : `, ${fmtTime(g[0].started_at)} Uhr`);
+  const row = (name, mins) => `<div class="ask-row"><span>${esc(name)}</span><b>${mins ? fmtDur(mins) : ''}</b></div>`;
+  const sum = (g) => g.reduce((a, x) => a + minutesOf(x), 0);
+  const one = groups.length === 1;
   return new Promise((resolve) => {
     const box = document.createElement('div');
     box.className = 'ask';
     box.innerHTML = `<div class="backdrop" data-action="ask" data-v=""></div>
       <div class="ask-card" role="dialog" aria-modal="true" aria-labelledby="ask-title">
         <h2 id="ask-title">Als eine Session zählen?</h2>
-        ${list.map((x) => `<div class="ask-row"><span>${esc(sportName(x.sport))}</span><b>${fmtDur(x.mins)}</b></div>`).join('')}
-        <button type="button" class="btn primary block" data-action="ask" data-v="one">Eine Session</button>
-        <button type="button" class="btn ghost block" data-action="ask" data-v="two">Getrennte Sessions</button>
+        ${one ? row(names(groups[0]), sum(groups[0])) : ''}${row(item.name, item.mins)}
+        ${groups.map((g) => `<button type="button" class="btn primary block" data-action="ask" data-v="${esc(groupKey(g[0]))}">${one ? 'Eine Session' : `Mit ${esc(names(g) + clock(g))}`}</button>`).join('')}
+        <button type="button" class="btn ghost block" data-action="ask" data-v="own">${one ? 'Getrennte Sessions' : 'Eigene Session'}</button>
       </div>`;
     box.answer = (v) => { box.remove(); resolve(v); };
     $sheet.append(box);
@@ -993,17 +998,14 @@ async function saveSession(f) {
   }
   const btn = document.getElementById('save-btn');
   btn.disabled = true;
-  let near = [];
-  const moved = !old || start.getTime() !== new Date(old.started_at).setSeconds(0, 0) || form.dur !== minutesOf(old);
-  if (moved && !details.no_clock) {
-    const key = details.group || old?.id;
-    near = neighboursOf(state.user.id, start, end, form.session?.id).filter((x) => groupKey(x) !== key);
-  }
-  if (near.length) {
-    const rows = [...near.map((x) => ({ sport: x.sport, t: whenOf(x).t, mins: minutesOf(x) })), { sport: form.sport, t: start.getTime(), mins: form.dur }];
-    const answer = await askJoin(rows.sort((x, y) => x.t - y.t));
-    if (!answer) { updateSaveState(); return; }
-    if (answer === 'one') details.group = groupKey(near[0]); else near = [];
+  // Weiteres Training an diesem Tag: immer anbieten, es mit einer Session zusammenzulegen
+  if (!old || dayKey(start) !== whenOf(old).day) {
+    const groups = groupsOn(state.user.id, dayKey(start), form.session ? groupKey(form.session) : null);
+    if (groups.length) {
+      const answer = await askJoin({ name: sportName(form.sport), mins: sp.noTime ? 0 : form.dur }, groups);
+      if (!answer) { updateSaveState(); return; }
+      if (answer !== 'own') details.group = answer;
+    }
   }
   btn.textContent = 'Speichert …';
   await run(async () => {
@@ -1014,7 +1016,6 @@ async function saveSession(f) {
     const msg = { finish: 'Session gespeichert.', manual: 'Training nachgetragen.', edit: 'Änderungen gespeichert.' }[form.mode];
     closeSheet();
     putSession(row);
-    if (near.length > 1) await joinTo(near, row);
     toast(msg);
   });
   if (btn.isConnected) updateSaveState();
@@ -1192,10 +1193,16 @@ async function onAction(el, x) {
     const s = state.sessions.find((x) => x.id === el.dataset.id);
     closeSheet();
     if (!s) return;
-    await run(async () => {
-      if (a === 'split') { await setGroup([s], crypto.randomUUID()); return; }
-      await joinTo(neighboursOf(s.user_id, whenOf(s).t, Date.parse(s.ended_at), s.id), s);
-    }, a === 'split' ? 'Zählt jetzt getrennt.' : 'Zählt jetzt als eine Session.');
+    if (a === 'split') { await run(() => setGroup([s], crypto.randomUUID()), 'Zählt jetzt getrennt.'); return; }
+    const groups = groupsOn(s.user_id, whenOf(s).day, groupKey(s));
+    const mine = [s, ...groupOf(s)];
+    let key = groups.length === 1 ? groupKey(groups[0][0]) : '';
+    if (groups.length > 1) {
+      $sheet.classList.add('open');
+      key = await askJoin({ name: joinNames([...new Set(mine.map((x) => sportName(x.sport)))]), mins: mine.reduce((n, x) => n + minutesOf(x), 0) }, groups);
+      closeSheet();
+    }
+    if (key && key !== 'own') await run(() => setGroup(mine, key), 'Zählt jetzt als eine Session.');
     return;
   }
   if (a === 'feed-more') { state.feedCount += 40; render(); await run(loadPhotos); return; }
