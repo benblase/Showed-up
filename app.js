@@ -261,15 +261,25 @@ function weekStrip(ws) {
   }).join('')}</div>`;
 }
 
+// Serie: Wochen in Folge mit erreichtem Wochenziel (aktive Tage), auch über den Jahreswechsel.
+// Die laufende Woche zählt mit, sobald das Ziel erreicht ist. Vorher bleibt die Serie der Vorwochen stehen.
+const goalOf = (uid) => Math.min(7, state.profiles.find((p) => p.id === uid)?.weekly_goal || 3);
+function weekStreak(uid) {
+  const goal = goalOf(uid);
+  const ws = startOfWeek(new Date());
+  const met = (w) => daysShowed(uid, w, addDays(w, 7)).size >= goal;
+  let n = met(ws) ? 1 : 0;
+  for (let w = addDays(ws, -7); met(w); w = addDays(w, -7)) n++;
+  return n;
+}
+
 function homeView() {
   const uid = state.user.id;
   const active = activeOf(uid);
-  const now = new Date();
-  const ws = startOfWeek(now);
-  const y = now.getFullYear();
+  const ws = startOfWeek(new Date());
   const n = daysShowed(uid, ws, addDays(ws, 7)).size;
-  const goal = Math.min(7, me()?.weekly_goal || 3);
-  const year = daysShowed(uid, new Date(y, 0, 1), new Date(y + 1, 0, 1)).size;
+  const goal = goalOf(uid);
+  const streak = weekStreak(uid);
 
   const checkin = active
     ? `<section class="live-card"><div><span>${esc(sportName(active.sport))}</span><b id="timer" data-start="${active.started_at}">0:00:00</b></div>
@@ -280,41 +290,82 @@ function homeView() {
       <div class="band-head"><h2>Deine Woche</h2>
         <button class="pill ${n >= goal ? 'done' : ''}" data-action="tab" data-tab="profile">${n >= goal ? ICON.check : ''}Wochenziel ${n}/${goal}</button></div>
       <div class="streak-row">
-        <button class="flame" data-action="stats-at" data-range="year" aria-label="${year} aktive Tage ${y}">${ICON.flame}<b class="d${String(year).length}">${year}</b><span>${year === 1 ? 'Tag' : 'Tage'} ${y}</span></button>
+        <button class="flame ${streak ? '' : 'out'}" data-action="stats-at" data-range="week" aria-label="Serie: ${streak} ${streak === 1 ? 'Woche' : 'Wochen'} mit erreichtem Wochenziel">${ICON.flame}<b class="d${String(streak).length}">${streak}</b><span>${streak === 1 ? 'Woche' : 'Wochen'}</span></button>
         ${weekStrip(ws)}
       </div>
       ${checkin}
-      <button class="btn ghost block" data-action="manual">Training nachtragen</button>
+      <button class="btn outline block" data-action="manual">Training nachtragen</button>
     </section>
     ${livePills()}
-    ${monthsCard(uid)}`;
+    ${monthsCard(uid)}
+    ${photosCard()}
+    ${recentCard(uid)}
+    ${weeksCard(uid)}
+    ${sportsCard(uid)}
+    ${togetherCard(ws)}`;
 }
 
-// Die letzten vier Monate: ein Punkt pro Tag
+// Aktive Tage im laufenden Jahr, daneben die letzten vier Monate mit einem Punkt pro Tag
 function monthsCard(uid) {
   const now = new Date();
   const y = now.getFullYear();
   const days = daysOf(uid);
   const count = (from, to) => daysShowed(uid, from, to).size;
-  const first = new Date(y, now.getMonth(), 1);
   const rows = [3, 2, 1, 0].map((back) => {
     const from = new Date(y, now.getMonth() - back, 1);
-    const len = new Date(from.getFullYear(), from.getMonth() + 1, 0).getDate();
-    const dots = nums(len).map((_, i) => {
+    const end = new Date(from.getFullYear(), from.getMonth() + 1, 1);
+    const dots = nums(addDays(end, -1).getDate()).map((_, i) => {
       const date = new Date(from.getFullYear(), from.getMonth(), i + 1);
       return `<i class="${dayClass(days[dayKey(date)], date)}"></i>`;
     }).join('');
     const name = from.toLocaleDateString('de-DE', { month: 'long' });
-    return `<button class="mrow ${back ? '' : 'cur'}" data-action="stats-at" data-range="month" data-at="${dayKey(from)}" aria-label="${name}, ${count(from, new Date(from.getFullYear(), from.getMonth() + 1, 1))} aktive Tage"><span>${name.slice(0, 3)}</span><div>${dots}</div></button>`;
+    return `<button class="mrow ${back ? '' : 'cur'}" data-action="stats-at" data-range="month" data-at="${dayKey(from)}" aria-label="${name}, ${count(from, end)} aktive Tage"><span>${name.slice(0, 3)}</span><div>${dots}</div></button>`;
   }).join('');
-  const lastYear = count(new Date(y - 1, 0, 1), new Date(y, 0, 1));
-  return `<section class="months">
-    <div class="months-top">
-      <div class="metric huge"><span>Aktive Tage im ${first.toLocaleDateString('de-DE', { month: 'long' })}</span><b>${count(first, new Date(y, now.getMonth() + 1, 1))}</b></div>
-      ${lastYear ? `<button class="metric" data-action="stats-at" data-range="year" data-at="${y - 1}-01-01"><span>${y - 1}</span><b>${lastYear}</b></button>` : ''}
-    </div>
-    ${rows}
+  const total = count(new Date(y, 0, 1), new Date(y + 1, 0, 1));
+  return `<section class="card months">
+    <button class="year-total" data-action="stats-at" data-range="year" aria-label="${total} aktive Tage ${y}, Statistik öffnen"><strong>${y}</strong><b>${total}</b><span>${total === 1 ? 'aktiver Tag' : 'aktive Tage'}</span></button>
+    <div>${rows}</div>
   </section>`;
+}
+const sectionHead = (title, attrs) => `<div class="section-head"><h3 class="section">${title}</h3><button class="link" ${attrs}>Alle ansehen</button></div>`;
+
+// Neueste Bilder von euch beiden, Tippen springt zum Beitrag im Feed
+const photoSessions = () => state.sessions.filter((s) => s.ended_at && s.photo_path).slice(0, 6);
+function photosCard() {
+  const list = photoSessions();
+  if (!list.length) return '';
+  return `${sectionHead('Neu im Feed', 'data-action="tab" data-tab="feed"')}<div class="photos">${list.map((s) => {
+    const url = state.photoUrls[s.photo_path];
+    return `<button class="photo-card" data-action="feed-at" data-id="${s.id}" aria-label="${esc(nameOf(s.user_id))}, ${esc(sportName(s.sport))}">${url ? `<img src="${esc(url)}" alt="" loading="lazy">` : ''}<span>${avatar(s.user_id, 'sm')}${esc(sportName(s.sport))}</span></button>`;
+  }).join('')}</div>`;
+}
+function recentCard(uid) {
+  const mine = state.sessions.filter((s) => s.user_id === uid && s.ended_at);
+  if (!mine.length) return '';
+  const y = new Date().getFullYear();
+  return `${sectionHead('Letzte Trainings', `data-action="list" data-all="1" data-from="${y}-01-01" data-to="${y + 1}-01-01"`)}<section class="card list">${mine.slice(0, 5).map((s) => {
+    const mins = minutesOf(s);
+    const km = Number(s.details?.distance_km) || 0;
+    const value = mins ? fmtDur(mins) : km ? fmtKm(km) : stepsOf(s) ? fmtSteps(stepsOf(s)) : '';
+    return `<button class="row" data-action="feed-at" data-id="${s.id}"><span class="tname"><i class="sicon">${sportIcon(s.sport)}</i><span>${esc(sportName(s.sport))}<small>${dayLabel(whenOf(s).day)}</small></span></span><b>${value}${ICON.next}</b></button>`;
+  }).join('')}</section>`;
+}
+// Womit du die letzten 30 Tage verbracht hast
+function sportsCard(uid) {
+  const to = addDays(startOfDay(new Date()), 1);
+  const from = addDays(to, -30);
+  const rows = sportRows(state.sessions.filter((s) => s.user_id === uid && s.ended_at && whenOf(s).t >= from && whenOf(s).t < to), `data-from="${dayKey(from)}" data-to="${dayKey(to)}"`);
+  return rows ? `<h3 class="section">Letzte 30 Tage</h3><section class="card list">${rows}</section>` : '';
+}
+// Diese Woche von euch beiden
+function togetherCard(ws) {
+  if (state.profiles.length < 2) return '';
+  const order = [...state.profiles].sort((a, b) => (b.id === state.user.id) - (a.id === state.user.id));
+  return `<h3 class="section">Ihr beide diese Woche</h3><section class="card together">${order.map((p) => {
+    const days = daysOf(p.id);
+    const dots = nums(7).map((_, i) => { const date = addDays(ws, i); return `<i class="${dayClass(days[dayKey(date)], date)}"></i>`; }).join('');
+    return `<div style="--c:${colorOf(p.id)}">${avatar(p.id)}<span>${esc(p.display_name)}</span><div class="wdots">${dots}</div><b>${daysShowed(p.id, ws, addDays(ws, 7)).size}/${goalOf(p.id)}</b></div>`;
+  }).join('')}</section>`;
 }
 
 // Feed: Fotos von euch beiden, neueste zuerst
@@ -355,7 +406,7 @@ function postCard(s) {
     tags.length ? `<div class="tags">${tags.map((t) => `<span>${esc(t)}</span>`).join('')}</div>` : '',
     s.note ? `<p class="post-note">${esc(s.note)}</p>` : '',
   ].join('');
-  return `<article class="post" style="--c:${colorOf(s.user_id)}">
+  return `<article class="post" id="post-${s.id}" style="--c:${colorOf(s.user_id)}">
     <div class="post-round"><b>Tag ${round.day}</b>${round.nth > 1 ? `<span>${round.nth}. Session</span>` : ''}</div>
     <header>${avatar(s.user_id)}
       <div class="post-who"><b>${esc(nameOf(s.user_id))}</b>${d.no_clock ? '' : `<time>${fmtTime(s.started_at)} Uhr</time>`}</div>
@@ -409,7 +460,9 @@ function statsPage(range, anchor) {
     const prevDays = daysShowed(uid, prevFrom, new Date(prevFrom.getTime() + elapsed)).size;
     const d = days - prevDays;
     const art = prevName === 'Vorwoche' ? 'zur' : 'zum';
-    delta = `<button class="delta ${d > 0 ? 'up' : d < 0 ? 'down' : ''}" data-action="shift" data-d="-1">${d > 0 ? '+' : ''}${d} ${art} ${prevName}</button>`;
+    // Kein Unterschied oder Zeitraum gerade erst angefangen: der Vergleich sagt nichts
+    const fresh = to > now && elapsed < { week: 1, month: 7, year: 28 }[range] * 864e5;
+    if (d && !fresh) delta = `<button class="delta ${d > 0 ? 'up' : d < 0 ? 'down' : ''}" data-action="shift" data-d="-1">${d > 0 ? '+' : ''}${d} ${art} ${prevName}</button>`;
   }
 
   // Woche: Kreise und Trainingszeit pro Tag, Monat: Kalender, Jahr: aktive Tage pro Monat und ein Punkt pro Tag
@@ -450,15 +503,7 @@ function statsPage(range, anchor) {
     steps ? tile('Schritte', fmtSteps(steps), 'steps') : '',
   ].join('');
 
-  // Sportarten: Icon, Balken nach Anzahl, rechts Anzahl und Zeit
-  const bySport = {};
-  for (const s of mine) { const x = (bySport[s.sport] ||= { keys: new Set(), mins: 0 }); x.keys.add(groupKey(s)); x.mins += minutesOf(s); }
-  const ranked = Object.entries(bySport).sort((a, b) => b[1].keys.size - a[1].keys.size || b[1].mins - a[1].mins);
-  const sportRows = ranked.map(([id, x]) => `<button class="sport-row" data-action="list" data-sport="${id}" ${span}>
-      <i class="sicon">${sportIcon(id)}</i>
-      <div class="sport-main"><div class="sport-line"><span>${esc(sportById(id).label)}</span><b>${x.keys.size}×</b></div>
-        <div class="sport-bar"><div style="width:${(x.keys.size / ranked[0][1].keys.size) * 100}%"></div></div></div>
-      ${showTime ? `<span class="sport-time">${x.mins ? fmtDur(x.mins) : ''}</span>` : ''}</button>`).join('');
+  const sports = sportRows(mine, span);
 
   return `<section class="card">
       <div class="period">
@@ -470,13 +515,25 @@ function statsPage(range, anchor) {
       ${chart}
       <div class="metrics tiles">${summary}</div>
     </section>
-    ${sportRows ? `<h3 class="section">Sportarten</h3><section class="card list">${sportRows}</section>` : ''}`;
+    ${sports ? `<h3 class="section">Sportarten</h3><section class="card list">${sports}</section>` : ''}`;
+}
+// Sportarten: Icon, Balken nach Anzahl, rechts Anzahl und Zeit
+function sportRows(list, span) {
+  const showTime = timeKnown(list);
+  const bySport = {};
+  for (const s of list) { const x = (bySport[s.sport] ||= { keys: new Set(), mins: 0 }); x.keys.add(groupKey(s)); x.mins += minutesOf(s); }
+  const ranked = Object.entries(bySport).sort((a, b) => b[1].keys.size - a[1].keys.size || b[1].mins - a[1].mins);
+  return ranked.map(([id, x]) => `<button class="sport-row" data-action="list" data-sport="${id}" ${span}>
+      <i class="sicon">${sportIcon(id)}</i>
+      <div class="sport-main"><div class="sport-line"><span>${esc(sportById(id).label)}</span><b>${x.keys.size}×</b></div>
+        <div class="sport-bar"><div style="width:${(x.keys.size / ranked[0][1].keys.size) * 100}%"></div></div></div>
+      ${showTime ? `<span class="sport-time">${x.mins ? fmtDur(x.mins) : ''}</span>` : ''}</button>`).join('');
 }
 // Schlanke Balken mit dem Wert direkt darüber. items: { v, text, label, attrs }
 function barChart(items, min = 1) {
   const top = Math.max(min, ...items.map((b) => b.v));
   return `<div class="bars" style="--n:${items.length}">${items.map((b) => `<button class="bar" ${b.attrs}>
-      <div><em>${b.text}</em><i style="height:${b.v ? Math.max(3, (b.v / top) * 100) : 0}%"></i></div>${b.label ? `<span>${b.label}</span>` : ''}</button>`).join('')}</div>`;
+      <div><i style="height:${(b.v / top) * 100}%"><em>${b.text}</em></i></div>${b.label ? `<span>${b.label}</span>` : ''}</button>`).join('')}</div>`;
 }
 // Die letzten zwölf Wochen: aktive Tage pro Woche
 function weeksCard(uid) {
@@ -1202,7 +1259,7 @@ async function loadPhotos() {
   if (Date.now() - state.photoUrlsAt > URL_TTL) { state.photoUrls = {}; state.photoUrlsAt = Date.now(); }
   const open = state.list?.id;
   const shown = state.sessions.filter((s) => s.ended_at).filter((s, i) => i < state.feedCount || s.id === open);
-  const missing = [...new Set([...Object.values(state.avatars), ...shown.map((s) => s.photo_path)].filter((p) => p && !state.photoUrls[p]))];
+  const missing = [...new Set([...Object.values(state.avatars), ...[...photoSessions(), ...shown].map((s) => s.photo_path)].filter((p) => p && !state.photoUrls[p]))];
   if (!missing.length) return;
   const user = state.user;
   const urls = await api.photoUrls(missing);
@@ -1238,8 +1295,8 @@ async function onAction(el, x) {
   const a = el.dataset.action;
   if (a === 'list') {
     if (swipe) return;
-    const { from, to, sport, by, id, mate, weekday } = el.dataset;
-    openList({ from, to, sport, by, id, mate, weekday });
+    const { from, to, sport, by, id, all, mate, weekday } = el.dataset;
+    openList({ from, to, sport, by, id, mate, weekday, all: Boolean(all) });
     return;
   }
   if (a === 'list-open') { state.list.id = state.list.id === el.dataset.id ? null : el.dataset.id; render(); await run(loadPhotos); return; }
@@ -1294,6 +1351,18 @@ async function onAction(el, x) {
       closeSheet();
     }
     if (key && key !== 'own') await run(() => setGroup(mine, key), 'Zählt jetzt als eine Session.');
+    return;
+  }
+  if (a === 'feed-at') { // zum Beitrag im Feed springen
+    const { id } = el.dataset;
+    const at = state.sessions.filter((s) => s.ended_at).findIndex((s) => s.id === id);
+    state.feedCount = Math.max(state.feedCount, at + 10);
+    state.tab = 'feed';
+    render();
+    scrollTop();
+    const post = document.getElementById(`post-${id}`);
+    if (post) document.getElementById('scroll').scrollTop = post.offsetTop - document.querySelector('.top').offsetHeight - 8;
+    loadPhotos().catch(() => {});
     return;
   }
   if (a === 'feed-more') { state.feedCount += 40; render(); await run(loadPhotos); return; }
