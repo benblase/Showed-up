@@ -299,7 +299,7 @@ function showStage(el) {
 // Inhalt über der unteren Leiste: der gewählte Tab oder die oberste Unterseite.
 // Eine Unterseite ist ein Eintrag { kind, … } in state.pages. PAGES[kind](page) liefert { title, count, html }.
 // Kopf mit Zurück, Wischen zurück und die alte Scrollposition kommen für alle von hier.
-const PAGES = { list: listView, person: personView, friends: friendsView };
+const PAGES = { list: listView, person: personView, friends: friendsView, devices: devicesView };
 const topPage = () => state.pages[state.pages.length - 1];
 function openPage(page) {
   if ($sheet.classList.contains('open')) closeSheet();
@@ -1289,8 +1289,59 @@ function profileView() {
         <button type="button" data-action="goal" data-d="1" aria-label="Mehr">+</button></div></label>
       <button class="btn primary block">Speichern</button>
     </form>
+    <button class="btn outline block" data-action="devices">Uhr und Health</button>
     ${api.demo ? '' : '<button class="btn ghost block" data-action="logout">Abmelden</button>'}
     <div class="version">Showed Up ${VERSION}</div>`;
+}
+
+// Uhr und Health: jedes Gerät meldet sich mit einem eigenen Code bei der Edge Function „device“
+const DEVICES = {
+  health: { title: 'Schritte aus Apple Health', steps: (code) => [
+    'Öffne auf dem iPhone die App Kurzbefehle und lege einen neuen Kurzbefehl an.',
+    'Aktion „Health-Messungen suchen“: Typ Schritte, Startdatum ist heute. Trägst du eine Uhr, filtere zusätzlich nach ihrer Quelle, sonst zählt dein iPhone doppelt.',
+    'Aktion „Statistik berechnen“: Summe.',
+    `Aktion „Inhalte von URL abrufen“ mit dieser Adresse, Methode POST:${copyRow(DEVICE_URL)}`,
+    `Header x-device-code mit deinem Code:${copyRow(code)}`,
+    'Anfragetext JSON mit zwei Feldern: event als Text „steps“, und steps als Zahl mit dem Ergebnis der Statistik.',
+    'Unter Automation: Tageszeit 22 Uhr, täglich, sofort ausführen, dieser Kurzbefehl.',
+  ] },
+  garmin: { title: 'Live von der Garmin-Uhr', steps: (code) => [
+    'Installiere das Datenfeld „Showed Up Live“ aus dem Connect IQ Store.',
+    `Trage in seinen Einstellungen deinen Code ein:${copyRow(code)}`,
+    'Lege das Feld auf der Uhr in jede Sportart, die live erscheinen soll.',
+    'Nimm beim Training dein Handy mit.',
+  ] },
+};
+const DEVICE_URL = `${window.SHOWED_UP_CONFIG?.url || ''}/functions/v1/device`;
+const copyRow = (text) => `<button type="button" class="copy-row" data-action="copy" data-text="${esc(text)}"><code>${esc(text)}</code><b>Kopieren</b></button>`;
+function devicesView({ list }) {
+  const card = (kind) => {
+    const d = list?.find((x) => x.kind === kind);
+    const used = d?.used_at && new Date(d.used_at);
+    return `<section class="card device"><h3>${DEVICES[kind].title}</h3>
+      ${d ? `<p>${used ? `Zuletzt gemeldet am ${fmtDate(used, { day: 'numeric', month: 'long' })} um ${fmtTime(used)} Uhr` : 'Noch nichts angekommen'}</p>` : ''}
+      <div class="device-btns"><button class="btn ${d ? 'ghost' : 'primary'}" data-action="device-new" data-kind="${kind}">${d ? 'Neuer Code' : 'Verbinden'}</button>
+      ${d ? `<button class="btn ghost danger" data-action="device-remove" data-kind="${kind}">Trennen</button>` : ''}</div></section>`;
+  };
+  return { title: 'Uhr und Health', html: list ? Object.keys(DEVICES).map(card).join('') : '<section class="card no-hit">Lädt …</section>' };
+}
+async function openDevices() {
+  const page = { kind: 'devices', list: null };
+  openPage(page);
+  await loadDevices();
+}
+async function loadDevices() {
+  await run(async () => {
+    const list = await api.listDevices();
+    if (topPage()?.kind === 'devices') { topPage().list = list; render(); }
+  });
+}
+function deviceSheet(kind, code) {
+  const d = DEVICES[kind];
+  openSheet(`<div class="sheet-bar"><button type="button" class="link" data-action="close-sheet">Fertig</button><h2>Verbinden</h2><span></span></div>
+    <h3 class="section">${d.title}</h3>
+    <ol class="device-steps">${d.steps(code).map((x) => `<li><div>${x}</div></li>`).join('')}</ol>
+    <p class="device-once">Den Code siehst du nur jetzt. Er kann nur melden, nichts lesen.</p>`);
 }
 
 // ---------- Abschluss-Overlay (Beenden und Nachtragen) ----------
@@ -2040,6 +2091,20 @@ async function onAction(el, x) {
   }
   if (a === 'live') { liveSheet(); return; }
   if (a === 'friends') { openPage({ kind: 'friends' }); return; }
+  if (a === 'devices') { await openDevices(); return; }
+  if (a === 'copy') {
+    try { await navigator.clipboard.writeText(el.dataset.text); toast('Kopiert.'); } catch { toast('Kopieren hat nicht geklappt. Bitte von Hand markieren.', true); }
+    return;
+  }
+  if (a === 'device-new' || a === 'device-remove') {
+    const { kind } = el.dataset;
+    if (topPage()?.list?.some((d) => d.kind === kind) && !confirm(a === 'device-new' ? 'Der alte Code gilt dann nicht mehr. Neuen Code erstellen?' : 'Verbindung trennen?')) return;
+    await run(async () => {
+      if (a === 'device-new') deviceSheet(kind, await api.newDeviceCode(kind)); else await api.removeDevice(kind);
+    });
+    await loadDevices();
+    return;
+  }
   if (a === 'invite') { await invite(); return; }
   if (a === 'friend-ask') { await friendChange(() => api.askFriend(el.dataset.id)); return; }
   if (a === 'friend-answer') {

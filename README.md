@@ -6,6 +6,9 @@ Trainings-Tracker als Web-App (PWA). Kein Build-Schritt.
 - `supabase/setup.sql`, danach `supabase/migrations/`: Datenbank, Zugriffsregeln und Fotospeicher.
 - `supabase/functions/signup/`: Registrierung. `first-login` ist stillgelegt.
 
+- `supabase/functions/device/`: Eingang für Uhr und Apple Health, mit eigenem Code je Person statt Login. Ohne JWT-Prüfung veröffentlichen.
+- `garmin/`: Datenfeld „Showed Up Live“ für Garmin-Uhren (Connect IQ). Bauen: `monkeyc -f garmin/monkey.jungle -d fenix8solar47mm -o live.prg -y <Schlüssel>`. Der Schlüssel gehört nie ins Repo.
+
 ## Zugriff
 
 Jede Person sieht nur sich selbst und bestätigte Freunde. Das regelt die Datenbank, nicht die App. Ändern kann jede Person nur Eigenes.

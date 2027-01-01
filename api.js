@@ -127,6 +127,10 @@ export function createSupabaseApi(cfg) {
     async askFriend(id) { return check(await sb.rpc('ask_friend', { p_id: id })); },
     async answerFriend(id, accept) { return check(await sb.rpc('answer_friend', { p_id: id, p_accept: accept })); },
     async removeFriend(id) { check(await sb.rpc('remove_friend', { p_id: id })); },
+    // Verbundene Geräte: { kind: health | garmin, created_at, used_at }. Den Code gibt es nur einmal zu sehen.
+    async listDevices() { return check(await sb.rpc('devices')); },
+    async newDeviceCode(kind) { return check(await sb.rpc('new_device_code', { p_kind: kind })); },
+    async removeDevice(kind) { check(await sb.rpc('remove_device', { p_kind: kind })); },
     async updateProfile(id, patch) {
       check(await sb.from('profiles').update(patch).eq('id', id));
     },
