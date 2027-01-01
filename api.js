@@ -115,6 +115,8 @@ export function createSupabaseApi(cfg) {
     },
     // Alle in der App: { id, display_name, relation: friend | sent | received | none, since }
     async listPeople() { return check(await sb.rpc('people')); },
+    // Fertige Zahlen von Freunden aus der Zeit, deren Trainings man nicht sieht: { Profil-ID: { until, days, months, … } }
+    async histories() { return check(await sb.rpc('histories')); },
     async askFriend(id) { return check(await sb.rpc('ask_friend', { p_id: id })); },
     async answerFriend(id, accept) { return check(await sb.rpc('answer_friend', { p_id: id, p_accept: accept })); },
     async removeFriend(id) { check(await sb.rpc('remove_friend', { p_id: id })); },
