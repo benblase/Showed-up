@@ -1,6 +1,6 @@
 // Service Worker: hält die App-Dateien offline vor. Daten kommen immer live von Supabase.
 // Bei jeder Code-Änderung CACHE hochzählen, damit die iPhones die neue Version laden.
-const CACHE = 'showedup-v21';
+const CACHE = 'showedup-v22';
 const SHELL = [
   './', 'index.html', 'styles.css', 'app.js', 'api.js', 'demo-api.js', 'sports.js', 'icons.js', 'config.js', 'fonts/archivo.woff2',
   'vendor/supabase.js', 'manifest.webmanifest', 'icons/apple-touch-icon.png', 'icons/icon-192.png',
