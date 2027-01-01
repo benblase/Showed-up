@@ -48,6 +48,13 @@ export function createSupabaseApi(cfg) {
     return path;
   }
 
+  // Foto einer Session aus dem Speicher löschen. Der Pfad kann auf dem Gerät veraltet sein, darum den aktuellen mitnehmen.
+  async function removePhotoOf(session) {
+    const now = check(await sb.from('sessions').select('photo_path').eq('id', session.id).single()).photo_path;
+    const paths = [...new Set([session.photo_path, now].filter(Boolean))];
+    if (paths.length) check(await sb.storage.from(BUCKET).remove(paths));
+  }
+
   async function avatarFiles(id) {
     const files = check(await sb.storage.from(BUCKET).list(id, { search: 'avatar-', sortBy: { column: 'name', order: 'desc' } }));
     return files.map((f) => `${id}/${f.name}`);
@@ -111,10 +118,12 @@ export function createSupabaseApi(cfg) {
       await sb.auth.signOut({ scope: 'local' });
     },
     async getProfiles() {
-      return check(await sb.from('profiles').select('id, display_name, weekly_goal, categories, created_at').order('created_at').order('id'));
+      return check(await sb.from('profiles').select('id, display_name, weekly_goal, categories, favorites, created_at').order('created_at').order('id'));
     },
     // Alle in der App: { id, display_name, relation: friend | sent | received | none, since }
     async listPeople() { return check(await sb.rpc('people')); },
+    // Fertige Zahlen von Freunden aus der Zeit, deren Trainings man nicht sieht: { Profil-ID: { until, days, months, … } }
+    async histories() { return check(await sb.rpc('histories')); },
     async askFriend(id) { return check(await sb.rpc('ask_friend', { p_id: id })); },
     async answerFriend(id, accept) { return check(await sb.rpc('answer_friend', { p_id: id, p_accept: accept })); },
     async removeFriend(id) { check(await sb.rpc('remove_friend', { p_id: id })); },
@@ -162,11 +171,15 @@ export function createSupabaseApi(cfg) {
     async startSession(userId, sport) {
       return check(await sb.from('sessions').insert({ user_id: userId, sport }).select(COLS).single().then(mapped));
     },
-    async updateSession(session, { startedAt, endedAt, sport, details, note, photo }) {
+    async updateSession(session, { startedAt, endedAt, sport, details, note, photo, removePhoto }) {
       const photo_path = await uploadPhoto(session.user_id, photo);
       const patch = { started_at: startedAt, ended_at: endedAt, sport, details, note: session.private_note ? null : note || null };
       if (session.private_note) check(await sb.from('private_notes').update({ note: note || null }).eq('session_id', session.id));
       if (photo_path) patch.photo_path = photo_path;
+      else if (removePhoto) { // erst die Datei, dann der Eintrag: schlägt das Löschen fehl, kommt eine Meldung und nichts bleibt unbemerkt liegen
+        await removePhotoOf(session);
+        patch.photo_path = null;
+      }
       const row = check(await sb.from('sessions').update(patch).eq('id', session.id).select(COLS).single().then(mapped));
       if (photo_path && session.photo_path) await sb.storage.from(BUCKET).remove([session.photo_path]).catch(() => {}); // ersetztes Foto
       return row;

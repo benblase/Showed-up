@@ -1,6 +1,6 @@
 // Demo-Modus (?demo): gleiche Schnittstelle wie api.js, Daten nur lokal im Browser.
 // Zum Ausprobieren ohne Supabase. Fotos bleiben nur bis zum Neuladen erhalten.
-import { SPORT_PATHS } from './icons.js?v=40';
+import { SPORT_PATHS } from './icons.js?v=43';
 
 const KEY = 'showedup-demo-v8';
 const ME = 'demo-ben';
@@ -96,6 +96,7 @@ export function createDemoApi() {
     demo: true,
     async getProfiles() { await wait(); return structuredClone(db.profiles.filter((p) => friends().includes(p.id))); },
     async listPeople() { return structuredClone(db.people); },
+    async histories() { return {}; },
     async askFriend(id) { await wait(); relate(id, 'sent'); },
     async answerFriend(id, accept) { await wait(); relate(id, accept ? 'friend' : 'none'); },
     async removeFriend(id) { await wait(); relate(id, 'none'); },
@@ -115,10 +116,10 @@ export function createDemoApi() {
       const s = { id: crypto.randomUUID(), user_id: userId, started_at: new Date().toISOString(), ended_at: null, sport, details: {}, note: null, photo_path: null };
       db.sessions.push(s); save(); return structuredClone(s);
     },
-    async updateSession(session, { startedAt, endedAt, sport, details, note, photo }) {
+    async updateSession(session, { startedAt, endedAt, sport, details, note, photo, removePhoto }) {
       const s = db.sessions.find((x) => x.id === session.id);
       Object.assign(s, { started_at: startedAt, ended_at: endedAt, sport, details, note: note || null });
-      const p = storePhoto(photo); if (p) s.photo_path = p;
+      const p = storePhoto(photo); if (p) s.photo_path = p; else if (removePhoto) s.photo_path = null;
       save(); return structuredClone(s);
     },
     async addSession(userId, { startedAt, endedAt, sport, details, note, photo }) {
