@@ -21,5 +21,5 @@ Passwort vergessen: in Supabase unter Authentication den Nutzer löschen. Beim n
 ## Entwickeln
 
 `python3 -m http.server` starten und `http://localhost:8000/?demo` öffnen (Beispieldaten, ohne Datenbank).
-Bei jeder Änderung an der App `CACHE` in `sw.js` hochzählen. Sportarten stehen in `sports.js`.
+Bei jeder Änderung an der App `CACHE` in `sw.js` hochzählen. Sportarten stehen in `sports.js`, Icons ([Phosphor](https://phosphoricons.com), MIT) in `icons.js`. Schrift: Archivo (OFL, `fonts/OFL.txt`).
 Der Schlüssel in `config.js` ist der öffentliche Publishable Key. Den Secret-Key niemals eintragen.
