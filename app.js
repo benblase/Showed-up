@@ -1,8 +1,8 @@
-import { createSupabaseApi } from './api.js?v=33';
-import { createDemoApi } from './demo-api.js?v=33';
-import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=33';
-import { ICON, sportIcon } from './icons.js?v=33';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=33';
+import { createSupabaseApi } from './api.js?v=34';
+import { createDemoApi } from './demo-api.js?v=34';
+import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=34';
+import { ICON, sportIcon } from './icons.js?v=34';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=34';
 
 const VERSION = '1.14.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
@@ -696,7 +696,7 @@ function sportRows(list, span) {
   const bySport = {};
   for (const s of list) { const x = (bySport[s.sport] ||= { keys: new Set(), mins: 0 }); x.keys.add(groupKey(s)); x.mins += minutesOf(s); }
   const ranked = Object.entries(bySport).sort((a, b) => b[1].keys.size - a[1].keys.size || b[1].mins - a[1].mins);
-  return ranked.map(([id, x]) => `<button class="sport-row" data-action="list" data-sport="${id}" ${span}>
+  return ranked.map(([id, x]) => `<button class="sport-row" data-action="list" data-sport="${esc(id)}" ${span}>
       <i class="sicon">${sportIcon(id)}</i>
       <div class="sport-main"><div class="sport-line"><span>${esc(sportById(id).label)}</span><b>${x.keys.size}×</b></div>
         <div class="sport-bar"><div style="width:${(x.keys.size / ranked[0][1].keys.size) * 100}%"></div></div></div>

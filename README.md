@@ -24,3 +24,4 @@ update auth.users set encrypted_password = extensions.crypt('NEUES-PASSWORT', ex
 `python3 -m http.server` starten und `http://localhost:8000/?demo` öffnen (Beispieldaten, ohne Datenbank).
 Vor jedem Livegang `node set-version.mjs <Version>` ausführen. Das zählt die Dateiversion (`?v=…`) überall hoch, ohne sie bekommen die iPhones nichts Neues. Neue Code-Dateien auch in `sw.js` (`CODE`) und `set-version.mjs` (`FILES`) eintragen. Sportarten stehen in `sports.js`, Icons ([Phosphor](https://phosphoricons.com), MIT) in `icons.js`. Schrift: Archivo (OFL, `fonts/OFL.txt`).
 Der Schlüssel in `config.js` ist der öffentliche Publishable Key. Den Secret-Key niemals eintragen.
+Die Content-Security-Policy in `index.html` erlaubt nur eigene Dateien und Supabase: keine Inline-Skripte, keine fremden Server. Alles, was Nutzer eingeben (auch `sport`), im HTML mit `esc()` ausgeben.
