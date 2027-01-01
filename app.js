@@ -1,10 +1,10 @@
-import { createSupabaseApi } from './api.js?v=34';
-import { createDemoApi } from './demo-api.js?v=34';
-import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=34';
-import { ICON, sportIcon } from './icons.js?v=34';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=34';
+import { createSupabaseApi } from './api.js?v=35';
+import { createDemoApi } from './demo-api.js?v=35';
+import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=35';
+import { ICON, sportIcon } from './icons.js?v=35';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=35';
 
-const VERSION = '1.14.0';
+const VERSION = '1.15.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -465,7 +465,7 @@ function postCard(s) {
   if (km && mins && sp.pace) { const p = Math.round((mins / km) * 60); metrics.push(metric('Tempo', `${Math.floor(p / 60)}:${pad(p % 60)} /km`)); }
   if (km && mins && sp.speed) metrics.push(metric('Tempo', `${dec1(km / (mins / 60))} km/h`));
   if (stepsOf(s)) metrics.push(metric('Schritte', fmtSteps(stepsOf(s))));
-  const tags = [d.variant, ...(d.workout || [])].filter(Boolean);
+  const tags = catTags(s);
   const joined = groupOf(s);
   const round = roundOf(s);
   const body = [
@@ -851,7 +851,7 @@ function listView(l) {
     const steps = stepsOf(s);
     const value = !s.ended_at ? 'läuft' : l.by === 'steps' ? fmtSteps(steps) : l.by === 'km' || (km && !mins) ? fmtKm(km) : mins ? fmtDur(mins) : steps ? fmtSteps(steps) : '';
     const day = at.toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'long', ...(l.by && l.all ? { year: 'numeric' } : {}) });
-    const tags = [s.details?.title, s.details?.variant, ...(s.details?.workout || [])].filter(Boolean).join(' · ');
+    const tags = [s.details?.title, ...catTags(s)].filter(Boolean).join(' · ');
     const open = l.id === s.id;
     html += `<div class="srow"><button class="row" data-action="list-open" data-id="${s.id}" aria-expanded="${open}">
         <span class="tname"><i class="sicon">${sportIcon(s.sport)}</i><span>${l.sport ? day : esc(sportById(s.sport).label)}<small>${l.sport ? esc(tags) : day}</small></span></span>
@@ -1151,7 +1151,7 @@ function sessionSheet(mode, id, day) {
   const d = mode === 'edit' ? src.details || {} : {};
   const sport = src ? src.sport : null; // beim Nachtragen zuerst wählen
   form = {
-    mode, session: src, photo: null, previewUrl: null, sport, workout: [...(d.workout || [])], variant: d.variant || null, added: { workout: [], variant: [] },
+    mode, session: src, photo: null, previewUrl: null, sport, workout: [...(d.workout || [])], variant: d.variant || null, added: { workout: [], variant: [] }, catEdit: false,
     start, dur: Math.min(24 * 60 - 1, dur), noClock: Boolean(d.no_clock), days, with: mode === 'edit' ? peopleOf(src).slice(1) : [], companions: companionsOf(uid),
     km: mode === 'edit' ? Number(d.distance_km) || 0 : lastKm(sport),
     steps: Math.max(MIN_STEPS, stepsOf({ details: d })),
@@ -1214,7 +1214,7 @@ function renderSportPick(open) {
   document.getElementById('form-rest').hidden = !sp;
 }
 function pickSport(id) {
-  if (form.sport !== id) { form.sport = id; form.variant = null; form.workout = []; form.added = { workout: [], variant: [] }; form.km = lastKm(id); }
+  if (form.sport !== id) { form.sport = id; form.variant = null; form.workout = []; form.added = { workout: [], variant: [] }; form.catEdit = false; form.km = lastKm(id); }
   closeWheels();
   renderSportPick(false);
   renderSportFields();
@@ -1250,27 +1250,94 @@ function addWith() {
   renderWithChips();
 }
 
-// Auswahl der Kategorie (workout: mehrere, variant: eine): feste Einträge, dazu eigene aus früheren Sessions dieser Sportart
-function optionsOf(group) {
+// Kategorien einer Sportart (workout: mehrere, variant: eine). In den Sessions steht ein fester Schlüssel.
+// Umbenannt oder gelöscht wird nur im Profil (profiles.categories, je Sportart names und hidden),
+// alte Sessions bleiben dabei unverändert und behalten auch gelöschte Kategorien.
+const catsOf = (uid, sport) => state.profiles.find((p) => p.id === uid)?.categories?.[sport] || {};
+const catName = (uid, sport, v) => catsOf(uid, sport).names?.[v] || v;
+const catTags = (s) => [s.details?.variant, ...(s.details?.workout || [])].filter(Boolean).map((v) => catName(s.user_id, s.sport, v));
+const myCat = (v) => catName(state.user.id, form.sport, v);
+const sameText = (a, b) => a.toLowerCase() === b.toLowerCase();
+// Alle Schlüssel: feste, dazu eigene aus früheren Sessions dieser Sportart
+function allCats(group) {
   const out = [...(group === 'workout' ? WORKOUTS : sportById(form.sport).variants)];
   const own = state.sessions.filter((s) => s.user_id === state.user.id && s.sport === form.sport).flatMap((s) => s.details?.[group] || []);
-  for (const v of [...own.reverse(), ...form.added[group], ...[form[group] || []].flat()]) if (!out.includes(v)) out.push(v); // neue hinten
+  const { names = {}, hidden = [] } = catsOf(state.user.id, form.sport);
+  for (const v of [...own.reverse(), ...form.added[group], ...[form[group] || []].flat(), ...Object.keys(names), ...hidden]) if (!out.includes(v)) out.push(v); // neue hinten
   return out;
+}
+function optionsOf(group) {
+  const { hidden = [] } = catsOf(state.user.id, form.sport);
+  return allCats(group).filter((v) => !hidden.includes(v) || [form[group]].flat().includes(v));
 }
 function renderOptions(group) {
   const on = [form[group] || []].flat();
-  document.getElementById(`${group}-chips`).innerHTML = optionsOf(group).map((v) =>
-    `<button type="button" class="chip ${on.includes(v) ? 'on' : ''}" data-action="chip" data-group="${group}" data-value="${esc(v)}">${esc(v)}</button>`).join('')
-    + addChip(group, '+ Neu', 'Kategorie hinzufügen');
+  document.getElementById(`${group}-edit`).textContent = form.catEdit ? 'Fertig' : 'Bearbeiten';
+  document.getElementById(`${group}-chips`).innerHTML = optionsOf(group).map((v) => (form.catEdit
+    ? `<button type="button" class="chip chip-edit" data-action="cat" data-group="${group}" data-value="${esc(v)}">${esc(myCat(v))}${ICON.pencil}</button>`
+    : `<button type="button" class="chip ${on.includes(v) ? 'on' : ''}" data-action="chip" data-group="${group}" data-value="${esc(v)}">${esc(myCat(v))}</button>`)).join('')
+    + (form.catEdit ? '' : addChip(group, '+ Neu', 'Kategorie hinzufügen'));
 }
+const catText = (t) => { const x = (t || '').trim().replace(/\s+/g, ' '); return x && x[0].toUpperCase() + x.slice(1); };
 function addOwn(group) {
-  const text = $sheet.querySelector(`input[name=${group}_new]`)?.value.trim().replace(/\s+/g, ' ');
+  const text = catText($sheet.querySelector(`input[name=${group}_new]`)?.value);
   if (!text) return;
-  let v = optionsOf(group).find((x) => x.toLowerCase() === text.toLowerCase()); // „push“ ist Push
-  if (!v) { v = text[0].toUpperCase() + text.slice(1); form.added[group].push(v); }
+  const keys = allCats(group);
+  const named = (x) => sameText(myCat(x), text); // „push“ ist Push
+  let v = optionsOf(group).find(named) || keys.find(named);
+  if (!v) {
+    v = text;
+    for (let i = 2; keys.includes(v); i++) v = `${text} ${i}`; // Schlüssel gehört einer umbenannten Kategorie
+    form.added[group].push(v);
+    if (v !== text) saveCats(({ names, hidden }) => ({ names: { ...names, [v]: text }, hidden }));
+  } else if (!optionsOf(group).includes(v)) { // gelöschte kommt zurück
+    saveCats(({ names, hidden }) => ({ names, hidden: hidden.filter((x) => x !== v) }));
+  }
   if (group === 'variant') form.variant = v;
   else if (!form.workout.includes(v)) form.workout.push(v);
   renderOptions(group);
+}
+// Sofort anzeigen, im Hintergrund speichern
+async function saveCats(change) {
+  const { id, categories: old } = me();
+  const categories = { ...old, [form.sport]: change({ names: {}, hidden: [], ...old?.[form.sport] }) };
+  const set = (c) => { const p = state.profiles.find((x) => x.id === id); if (p) p.categories = c; changed(); };
+  set(categories);
+  try {
+    await api.updateProfile(id, { categories });
+    if (state.user?.id === id) set(categories); // falls inzwischen ein älterer Stand geladen wurde
+  } catch (e) {
+    if (state.user?.id === id) set(old);
+    toast(errMsg(e), true);
+  }
+}
+// Kategorie umbenennen oder löschen
+function editCat(group, v) {
+  const box = document.createElement('div');
+  box.className = 'ask';
+  box.innerHTML = `<div class="backdrop" data-action="ask" data-v=""></div>
+    <div class="ask-card" role="dialog" aria-modal="true" aria-labelledby="ask-title">
+      <h2 id="ask-title">Kategorie bearbeiten</h2>
+      <input name="cat_name" maxlength="30" value="${esc(myCat(v))}" aria-label="Name" autocomplete="off" enterkeyhint="done">
+      <button type="button" class="btn primary block" data-action="ask" data-v="save">Speichern</button>
+      <button type="button" class="btn ghost block danger" data-action="ask" data-v="delete">Löschen</button>
+    </div>`;
+  box.answer = (a) => {
+    if (a === 'save') {
+      const text = catText(box.querySelector('input').value);
+      if (!text) return;
+      if (optionsOf(group).some((x) => x !== v && sameText(myCat(x), text))) { toast(`„${text}“ gibt es schon.`, true); return; }
+      if (text !== myCat(v)) saveCats(({ names, hidden }) => { const { [v]: _, ...rest } = names; return { names: text === v ? rest : { ...rest, [v]: text }, hidden }; });
+    }
+    if (a === 'delete') {
+      if (group === 'variant') { if (form.variant === v) form.variant = null; } else form.workout = form.workout.filter((x) => x !== v);
+      form.added[group] = form.added[group].filter((x) => x !== v);
+      saveCats(({ names, hidden }) => ({ names, hidden: [...hidden.filter((x) => x !== v), v] }));
+    }
+    box.remove();
+    renderOptions(group);
+  };
+  $sheet.append(box);
 }
 
 // Letzte Distanz dieser Sportart als Vorschlag
@@ -1384,7 +1451,7 @@ function renderSportFields() {
     sp.fields.includes('steps') ? wheelRow('steps', 'Schritte') : '',
   ].join('');
   const groups = ['variant', 'workout'].filter((g) => sp.fields.includes(g));
-  box.innerHTML = groups.map((g) => `<div class="field-label">Kategorie</div><div class="chips" id="${g}-chips"></div>`).join('');
+  box.innerHTML = groups.map((g) => `<div class="field-head"><div class="field-label">Kategorie</div><button type="button" class="link" id="${g}-edit" data-action="cat-edit" data-group="${g}"></button></div><div class="chips" id="${g}-chips"></div>`).join('');
   groups.forEach(renderOptions);
   updateWheelLabels();
 }
@@ -1688,6 +1755,8 @@ async function onAction(el, x) {
   }
   if (a === 'post-menu') { postMenu(el); return; }
   if (a === 'edit') { sessionSheet('edit', el.dataset.id); return; }
+  if (a === 'cat-edit') { addOwn(el.dataset.group); form.catEdit = !form.catEdit; renderOptions(el.dataset.group); return; }
+  if (a === 'cat') { editCat(el.dataset.group, el.dataset.value); return; }
   if (a === 'ask') { $sheet.querySelector('.ask')?.answer(el.dataset.v); return; }
   if (a === 'join' || a === 'split') {
     const s = state.sessions.find((x) => x.id === el.dataset.id);
@@ -1841,6 +1910,7 @@ for (const root of [$app, $sheet]) {
 }
 $sheet.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && ADD[e.target.name]) { e.preventDefault(); ADD[e.target.name](); }
+  if (e.key === 'Enter' && e.target.name === 'cat_name') { e.preventDefault(); e.target.closest('.ask').answer('save'); }
   if (e.key === 'Enter' && e.target.name === 'title') { e.preventDefault(); e.target.blur(); } // Tastatur zu, nicht speichern
 });
 $app.addEventListener('change', (e) => {
