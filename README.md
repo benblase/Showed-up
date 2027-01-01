@@ -19,6 +19,10 @@ Passwort vergessen: Es gibt noch keinen Mailversand. Neues Passwort im Supabase 
 update auth.users set encrypted_password = extensions.crypt('NEUES-PASSWORT', extensions.gen_salt('bf')) where email = 'E-MAIL';
 ```
 
+## Strava-Verlauf
+
+`strava.js` liest den eigenen Strava-Export auf dem Gerät. Gespeichert werden nur Sportart, Zeit und Distanz. Übernommene Trainings tragen `details.import` (Zeitpunkt des Imports), zählen in allen Zahlen und stehen nicht im Feed. Die id entsteht aus Person und Strava-Nummer, deshalb wird nichts doppelt gespeichert.
+
 ## Entwickeln
 
 `python3 -m http.server` starten und `http://localhost:8000/?demo` öffnen (Beispieldaten, ohne Datenbank).

@@ -126,3 +126,19 @@ update public.sessions set photo_path = null where id = t.id('neuBen');
 select t.ok(public.photo_move_link(t.id('Ben') || '/alt.jpg'), 'Umzug meldet Erfolg');
 select t.ok((select photo_path like '%/umzug_%' from public.sessions where id = t.id('altBen')), 'Foto hängt am neuen Pfad');
 select t.ok(not public.photo_move_link(t.id('Ben') || '/neu.jpg') and (select photo_path is null from public.sessions where id = t.id('neuBen')), 'gelöschtes Foto bleibt gelöscht');
+
+-- Strava-Verlauf: zweimal dieselbe id wird übersprungen, für andere geht nichts, Rückgängig trifft nur den eigenen Import
+select t.as('Ozan'); set role authenticated;
+create temp table imp as select gen_random_uuid() as id;
+do $$ declare n int; i int; begin
+  for i in 1..2 loop
+    insert into public.sessions (id, user_id, started_at, ended_at, sport, details)
+      select id, t.id('Ozan'), '2020-05-01 10:00+00', '2020-05-01 11:00+00', 'run', '{"import": "2027-01-01T20:00:00.000Z", "distance_km": 9.5}' from imp on conflict (id) do nothing;
+    get diagnostics n = row_count;
+    perform t.ok(n = 2 - i, 'Strava-Import, Durchgang ' || i);
+  end loop;
+end $$;
+select t.fails(format($$insert into public.sessions (user_id, ended_at, details) values ('%s', now(), '{"import": "x"}')$$, t.id('Lena')), 'Strava-Import für eine andere Person');
+with gone as (delete from public.sessions where user_id = t.id('Ozan') and details ->> 'import' = '2027-01-01T20:00:00.000Z' returning id)
+select t.ok((select count(*) from gone) = 1, 'Strava-Import rückgängig');
+reset role;

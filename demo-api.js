@@ -126,6 +126,13 @@ export function createDemoApi() {
       const s = { id: crypto.randomUUID(), user_id: userId, started_at: startedAt, ended_at: endedAt, sport, details, note: note || null, photo_path: storePhoto(photo) };
       db.sessions.push(s); save(); return structuredClone(s);
     },
+    async addImport(rows) {
+      await wait();
+      const have = new Set(db.sessions.map((s) => s.id));
+      const added = rows.filter((x) => !have.has(x.id)).map((x) => ({ note: null, photo_path: null, ...x }));
+      db.sessions.push(...added); save(); return structuredClone(added);
+    },
+    async removeImport(userId, tag) { await wait(); db.sessions = db.sessions.filter((s) => s.user_id !== userId || s.details?.import !== tag); save(); },
     async deleteSession(session) { db.sessions = db.sessions.filter((s) => s.id !== session.id); save(); },
     async listSocial() { return structuredClone({ reactions: db.reactions, comments: db.comments }); },
     async setReaction(row, on) {

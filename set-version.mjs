@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 const version = process.argv[2];
 if (!/^\d+\.\d+\.\d+$/.test(version || '')) throw new Error('Aufruf: node set-version.mjs 1.12.0');
-const FILES = ['index.html', 'app.js', 'demo-api.js', 'recap.js', 'styles.css', 'sw.js'];
+const FILES = ['index.html', 'app.js', 'demo-api.js', 'recap.js', 'strava.js', 'styles.css', 'sw.js'];
 const text = Object.fromEntries(FILES.map((f) => [f, readFileSync(f, 'utf8')]));
 const next = Math.max(...FILES.flatMap((f) => [...text[f].matchAll(/\?v=(\d+)|const V = (\d+)/g)].map((m) => Number(m[1] || m[2])))) + 1;
 for (const f of FILES) {
