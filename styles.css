@@ -596,3 +596,15 @@ div.rc-row { pointer-events: none; }
 .send svg { width: 20px; height: 20px; }
 .row:disabled svg { display: none; }
 button:disabled { cursor: default; }
+
+/* Uhr und Health */
+.device { margin-top: 16px; }
+.device p { margin-top: 4px; color: #6d6d72; font-size: 0.9rem; }
+.device-btns { display: flex; gap: 10px; margin-top: 14px; }
+.device-btns .btn { flex: 1; margin: 0; }
+.device-steps { list-style: none; counter-reset: n; margin: 12px 0 0; padding: 0; display: grid; gap: 16px; }
+.device-steps li { counter-increment: n; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; line-height: 1.4; }
+.device-steps li::before { content: counter(n); width: 28px; height: 28px; border-radius: 50%; background: var(--surface-2); display: grid; place-items: center; font-weight: 700; font-size: 0.9rem; }
+.copy-row { display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); text-align: left; }
+.copy-row code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.85rem; -webkit-user-select: text; user-select: text; }
+.device-once { margin: 18px 0 8px; font-size: 0.9rem; text-align: center; }

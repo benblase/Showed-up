@@ -100,6 +100,9 @@ export function createDemoApi() {
     async askFriend(id) { await wait(); relate(id, 'sent'); },
     async answerFriend(id, accept) { await wait(); relate(id, accept ? 'friend' : 'none'); },
     async removeFriend(id) { await wait(); relate(id, 'none'); },
+    async listDevices() { return structuredClone(db.devices || []); },
+    async newDeviceCode(kind) { db.devices = [...(db.devices || []).filter((d) => d.kind !== kind), { kind, created_at: new Date().toISOString(), used_at: null }]; save(); return `su${'0123456789abcdef'.repeat(4)}`; },
+    async removeDevice(kind) { db.devices = (db.devices || []).filter((d) => d.kind !== kind); save(); },
     async currentUser() { return ME; }, // Demo startet direkt als Ben
     async updateProfile(id, patch) { Object.assign(db.profiles.find((p) => p.id === id), patch); save(); },
     async avatars() { return { ...avatars }; },

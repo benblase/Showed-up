@@ -17,4 +17,5 @@ insert into public.sessions (user_id, ended_at, note, details) select id, now(),
 S
 for f in migrations/*.sql; do p -1 -f "$f"; done
 p -o /dev/null -f tests/freunde.sql
+p -o /dev/null -f tests/geraete.sql
 echo "Alle Zugriffstests bestanden"
