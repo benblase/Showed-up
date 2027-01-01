@@ -45,9 +45,15 @@ alter policy "checkins_read" on storage.objects
   using (bucket_id = 'checkins' and (storage.foldername(name))[1] in (select v::text from private.visible_profiles() v));
 
 -- 3) Namen sind eindeutig, damit sich niemand als jemand anderes ausgeben kann
+-- Erlaubt sind lateinische Buchstaben, Ziffern und wenige Zeichen: so sieht kein Name nur aus wie ein anderer.
+create function private.name_ok(p_name text) returns boolean
+language sql immutable set search_path = '' as
+$$ select p_name ~ '^[A-Za-z0-9\u00c0-\u024f\u1e00-\u1eff]([A-Za-z0-9\u00c0-\u024f\u1e00-\u1eff .''_-]{0,28}[A-Za-z0-9\u00c0-\u024f\u1e00-\u1eff.])?$' $$;
+revoke all on function private.name_ok(text) from public, anon;
+grant execute on function private.name_ok(text) to authenticated;
 create unique index profiles_name_idx on public.profiles (lower(trim(display_name)));
 alter table public.profiles add constraint profiles_name_clean
-  check (display_name = trim(display_name) and display_name !~ '[[:cntrl:]\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]');
+  check (private.name_ok(display_name));
 
 -- 4) Personenliste und Anfragen
 -- relation: friend, sent (von mir angefragt), received (wartet auf mich), none.
@@ -78,7 +84,7 @@ begin
     raise exception 'not allowed' using errcode = '42501';
   end if;
   perform pg_advisory_xact_lock(hashtextextended(least(me, p_id)::text || greatest(me, p_id)::text, 0));
-  select * into f from private.friendships where (from_id = me and to_id = p_id) or (from_id = p_id and to_id = me);
+  select * into f from private.friendships where (from_id = me and to_id = p_id) or (from_id = p_id and to_id = me) for update;
   if f.status = 'accepted' then return 'friend'; end if;
   if f.from_id = me and f.status in ('pending', 'declined') then return 'sent'; end if;
   if f.to_id = me and f.status = 'pending' then -- beide wollen: gleich verbunden
@@ -157,10 +163,10 @@ $$ declare
 begin
   if not (select s.signup_open from private.settings s) then return query select 'closed', null::uuid; return; end if;
   if v_email is null or char_length(v_email) > 254 or v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then return query select 'email', null::uuid; return; end if;
-  if v_name is null or char_length(v_name) not between 1 and 30
-    or v_name ~ '[[:cntrl:]\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]' then return query select 'name', null::uuid; return; end if;
+  if private.name_ok(v_name) is not true then return query select 'name', null::uuid; return; end if;
   perform pg_advisory_xact_lock(20270101);
   update private.signups s set ip_hash = null where s.ip_hash is not null and s.created_at < now() - interval '1 day';
+  update private.signups s set email = '', display_name = '' where s.profile_id is null and s.email <> '' and s.created_at < now() - interval '1 day';
   if (select count(*) from private.signups s where s.ip_hash = v_ip and s.created_at > now() - interval '1 hour') >= 15
     or (select count(*) from private.signups s where s.created_at > now() - interval '1 day') >= 200
     or (select count(*) from private.signups s where s.profile_id is not null and s.created_at > now() - interval '1 day') >= 50

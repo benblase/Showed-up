@@ -6,7 +6,7 @@ const SIGNUP_ERRORS = {
   busy: 'Gerade melden sich zu viele an. Bitte später erneut versuchen.',
   taken: 'Zu dieser E-Mail gibt es schon ein Konto.',
   name_taken: 'Den Namen gibt es schon. Nimm zum Beispiel einen Buchstaben dazu.',
-  name: 'Der Name geht so nicht, höchstens 30 normale Zeichen.',
+  name: 'Der Name geht so nicht. Nimm Buchstaben und Zahlen, höchstens 30 Zeichen.',
   email: 'Die E-Mail stimmt nicht.',
   password: 'Das Passwort geht nicht. Nimm ein anderes mit mindestens 8 Zeichen.',
 };

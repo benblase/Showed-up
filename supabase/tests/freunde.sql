@@ -16,7 +16,9 @@ update private.settings set signup_open = true;
 select t.fails($$insert into auth.users (email) values ('fremd@x.de')$$, 'Konto ohne Freigabe');
 select t.ok((select status from public.open_signup('neu@x.de', ' lena ', '1')) = 'name_taken', 'Name Lena ist vergeben');
 select t.ok((select status from public.open_signup('LENA@x.de', 'Neu', '1')) = 'taken', 'E-Mail ist vergeben');
-select t.ok((select status from public.open_signup('a@x.de', E'Le\u200bna', '1')) = 'name', 'unsichtbare Zeichen im Namen');
+select t.ok(not private.name_ok(n), 'Name abgelehnt: ' || to_json(n)) from unnest(array[E'Le\u200bna', E'Lena\u00a0', E'L\u0435na', E'Lena\u3164', E'Lena\u2800', E'Le\u00adna', E'Lena\ufe0f', E'Lena\n', ' Lena', '', repeat('a', 31)]) n;
+select t.ok(private.name_ok(n), 'Name erlaubt: ' || n) from unnest(array['Ozan', 'Jörg-Uwe', 'Ş. Ğün', 'O''Neil', 'Ben K.', 'X', repeat('a', 30)]) n;
+select t.ok((select status from public.open_signup('a@x.de', E'L\u0435na', '1')) = 'name', 'kyrillisches e bei der Registrierung');
 do $$ declare k text; r record; begin
   foreach k in array array['Ozan', 'Henna'] loop
     select * into r from public.open_signup(k || '@x.de', k, '2');
@@ -71,6 +73,9 @@ select t.ok((select count(distinct user_id) from public.sessions) = 1, 'beendet:
 select t.as('Ben');
 select t.ok((select count(distinct user_id) from public.sessions) = 2, 'beendet: Ben sieht Ozan nicht mehr');
 select t.fails($$update public.profiles set display_name = 'LENA' where id = t.id('Ben')$$, 'in Lena umbenennen');
+select t.fails($$update public.profiles set display_name = E'Lena\u00a0' where id = t.id('Ben')$$, 'in Lena mit geschütztem Leerzeichen umbenennen');
+update public.profiles set display_name = 'Ben K.' where id = t.id('Ben');
+select t.ok((select count(*) from public.profiles where display_name = 'Ben K.') = 1, 'normales Umbenennen geht');
 select t.ok((select details->'with_ids' from public.sessions where details ? 'with') = jsonb_build_array(t.id('Lena'), null), 'with_ids nachgetragen');
 select set_config('test.uid', '', false);
 select t.ok((select count(distinct user_id) from public.sessions) = 0 and (select count(*) from public.people()) = 0, 'ohne Konto nichts');

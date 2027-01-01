@@ -68,7 +68,7 @@ function toast(msg, isError = false) {
 function errMsg(e) {
   const m = e?.message || String(e);
   if (/profiles_name_idx/i.test(m)) return 'Den Namen gibt es schon. Nimm zum Beispiel einen Buchstaben dazu.';
-  if (/profiles_name_clean/i.test(m)) return 'Der Name enthält Zeichen, die nicht gehen.';
+  if (/profiles_name_clean/i.test(m)) return 'Der Name geht so nicht. Nimm Buchstaben und Zahlen, höchstens 30 Zeichen.';
   if (/request gone/i.test(m)) return 'Die Anfrage gibt es nicht mehr.';
   if (/one_active_session|duplicate key/i.test(m)) return 'Es läuft bereits eine Session.';
   if (/column .*(sport|details)|schema cache/i.test(m)) return 'Datenbank veraltet: supabase/setup.sql bitte prüfen.';
