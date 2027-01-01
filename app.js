@@ -1,10 +1,10 @@
-import { createSupabaseApi } from './api.js?v=43';
-import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=43';
-import { ICON, sportIcon } from './icons.js?v=43';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=43';
-import { createPhotos } from './photos.js?v=43';
+import { createSupabaseApi } from './api.js?v=44';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, searchSports, sportById, sportName } from './sports.js?v=44';
+import { ICON, sportIcon } from './icons.js?v=44';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=44';
+import { createPhotos } from './photos.js?v=44';
 
-const VERSION = '1.17.2';
+const VERSION = '1.17.3';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -1308,22 +1308,21 @@ function closeSheet() {
 }
 
 // Auswahl der Sportart: oben die Favoriten, darunter alle Sportarten in aufklappbaren Gruppen
-let pick = null; // { timer, edit, open: Set mit offenen Gruppen }
+let pick = null; // { timer, edit, open: Set mit offenen Gruppen, q: Suchtext }
 // Wie oft die Person welche Sportart gemacht hat
 const sportCounts = indexed((sessions) => {
   const m = new Map();
   for (const s of sessions) if (s.ended_at) { const k = `${s.user_id} ${s.sport}`; m.set(k, (m.get(k) || 0) + 1); }
   return m;
 });
-// Selbst gewählt (profiles.favorites), sonst die meistgenutzten, aufgefüllt auf sechs
+// Selbst gewählt (profiles.favorites), sonst die meistgenutzten, aufgefüllt auf sechs gängige
 function favoritesOf(uid) {
-  const known = (id) => SPORTS.some((s) => s.id === id);
-  const own = state.profiles.find((p) => p.id === uid)?.favorites?.filter(known);
+  const own = state.profiles.find((p) => p.id === uid)?.favorites?.filter((id) => SPORTS.some((s) => s.id === id));
   if (own?.length) return own;
   const n = sportCounts(state.sessions);
   const count = (s) => n.get(`${uid} ${s.id}`) || 0;
   const used = SPORTS.filter((s) => s.id !== 'other' && count(s)).sort((a, b) => count(b) - count(a)).map((s) => s.id);
-  return [...new Set([...used.slice(0, 6), ...DEFAULT_FAVORITES])].slice(0, 6);
+  return [...new Set([...used, ...DEFAULT_FAVORITES])].slice(0, 6);
 }
 function sportTile(s, selected, favs) {
   const fav = favs.includes(s.id);
@@ -1334,42 +1333,54 @@ function sportPicker(selected) {
   const favs = favoritesOf(state.user.id);
   const shown = (s) => pick.edit || !(pick.timer && s.noTime); // Schritte haben keinen Timer
   const grid = (list) => `<div class="sport-grid">${list.filter(shown).map((s) => sportTile(s, selected, favs)).join('')}</div>`;
-  return `<div class="field-head"><h3 class="field-label">Favoriten</h3><button type="button" class="link" data-action="favorites-edit">${pick.edit ? 'Fertig' : 'Bearbeiten'}</button></div>
-    ${grid(favs.map(sportById))}
-    <h3 class="field-label">Alle Sportarten</h3>
+  const edit = `<button type="button" class="link" data-action="favorites-edit">${pick.edit ? 'Fertig' : 'Bearbeiten'}</button>`;
+  if (pick.q.trim()) {
+    const hits = searchSports(pick.q).filter(shown);
+    return `<section class="pick-part"><div class="field-head"><h3 class="field-label">${hits.length ? 'Gefunden' : 'Nichts gefunden'}</h3>${pick.edit ? edit : ''}</div>${grid(hits.length ? hits : [sportById('other')])}</section>`;
+  }
+  return `<section class="pick-part"><div class="field-head"><h3 class="field-label">Favoriten</h3>${edit}</div>${grid(favs.map(sportById))}</section>
+    <section class="pick-part"><h3 class="field-label">Alle Sportarten</h3>
     <div class="sport-groups">${SPORT_GROUPS.map((g) => {
     const open = pick.open.has(g.id);
-    return `<section><button type="button" class="sport-group ${open ? 'open' : ''}" data-action="sport-group" data-group="${g.id}" aria-expanded="${open}"><i>${sportIcon(g.sports[0].id)}</i><b>${esc(g.label)}</b>${ICON.down}</button>${open ? grid(g.sports) : ''}</section>`;
-  }).join('')}</div>`;
+    return `<div><button type="button" class="sport-group ${open ? 'open' : ''}" data-action="sport-group" data-group="${g.id}" aria-expanded="${open}"><i>${sportIcon(g.sports[0].id)}</i><b>${esc(g.label)}</b>${ICON.down}</button>${open ? grid(g.sports) : ''}</div>`;
+  }).join('')}</div></section>`;
 }
-const newPick = (timer) => { pick = { timer, edit: false, open: new Set() }; };
+const newPick = (timer) => { pick = { timer, edit: false, open: new Set(), q: '' }; };
+// Das Suchfeld steht außerhalb der Liste, damit es beim Neuzeichnen die Tastatur behält
+const pickerBox = (selected) => `<label class="search pick-search">${ICON.search}<input type="search" name="sport_q" placeholder="Sportart suchen" aria-label="Sportart suchen" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search"></label><div id="sport-picker">${sportPicker(selected)}</div>`;
 function renderPicker() {
   const box = document.getElementById('sport-picker');
   if (box) box.innerHTML = sportPicker(form?.sport);
 }
-function toggleFavorite(id) {
+function toggleFavorite(el) {
+  const id = el.dataset.sport;
   const favs = favoritesOf(state.user.id);
   if (favs.includes(id) && favs.length === 1) { toast('Ein Favorit muss bleiben.', true); return; }
   if (!favs.includes(id) && favs.length >= MAX_FAVORITES) { toast(`Höchstens ${MAX_FAVORITES} Favoriten.`, true); return; }
+  // Die Favoriten oben wachsen: was unter dem Finger liegt, bleibt trotzdem an seinem Platz
+  const spot = () => $sheet.querySelector('.sport-groups')?.getBoundingClientRect().top || 0;
+  const before = spot();
+  const inFavorites = el.closest('.pick-part') === $sheet.querySelector('.pick-part');
   saveFavorites(favs.includes(id) ? favs.filter((x) => x !== id) : [...favs, id]);
   renderPicker();
+  if (!inFavorites) $sheet.querySelector('.sheet-body').scrollTop += spot() - before;
 }
 // Sofort anzeigen, im Hintergrund speichern. Tippt man schnell, geht immer nur der letzte Stand raus
-let favSave = null; // { id, next, old }
+let favSave = null; // { id, next, old, open: next ist noch nicht gespeichert }
 async function saveFavorites(list) {
   const { id, favorites: old } = me();
   const set = (v) => { const p = state.profiles.find((x) => x.id === id); if (p) p.favorites = v; changed(); };
   set(list);
-  if (favSave?.id === id) { favSave.next = list; return; }
-  const job = { id, next: list, old };
+  if (favSave?.id === id) { Object.assign(favSave, { next: list, open: true }); return; }
+  const job = { id, next: list, old, open: true };
   favSave = job;
   try {
-    while (job.next) {
+    while (job.open) {
       const favorites = job.next;
-      job.next = null;
+      job.open = false;
       await api.updateProfile(id, { favorites });
       job.old = favorites;
-      if (!job.next && state.user?.id === id) set(favorites); // falls inzwischen ein älterer Stand geladen wurde
+      if (!job.open && state.user?.id === id) set(favorites); // falls inzwischen ein älterer Stand geladen wurde
     }
   } catch (e) {
     if (state.user?.id === id) { set(job.old); renderPicker(); }
@@ -1383,7 +1394,7 @@ function startSheet() {
       <button type="button" class="link" data-action="close-sheet">Abbrechen</button>
       <h2>Was trainierst du?</h2>
       <span></span>
-    </div><div id="sport-picker">${sportPicker(null)}</div>`, 'tall');
+    </div>${pickerBox(null)}`, 'tall');
 }
 // Check-in bei laufendem Timer: die eigene Session ansehen, beenden erst mit dem Knopf
 function liveSheet() {
@@ -1522,7 +1533,7 @@ function renderSportPick(open) {
   if (sp?.group && !favoritesOf(state.user.id).includes(sp.id)) pick.open.add(sp.group); // gewählte Kachel bleibt sichtbar
   document.getElementById('sport-pick').innerHTML = (sp
     ? `<button type="button" class="sport-head ${open ? 'open' : ''}" data-action="toggle-sports"><i>${sportIcon(sp.id)}</i><b>${esc(sp.label)}</b>${ICON.down}</button>`
-    : '<h3 class="pick-title">Was hast du gemacht?</h3>') + (open ? `<div id="sport-picker">${sportPicker(form.sport)}</div>` : '');
+    : '<h3 class="pick-title">Was hast du gemacht?</h3>') + (open ? pickerBox(form.sport) : '');
   document.getElementById('form-rest').hidden = !sp;
 }
 function pickSport(id) {
@@ -2100,8 +2111,12 @@ async function onAction(el, x) {
     renderPicker();
     return;
   }
-  if (a === 'favorites-edit') { pick.edit = !pick.edit; renderPicker(); return; }
-  if (a === 'favorite') { toggleFavorite(el.dataset.sport); return; }
+  if (a === 'favorites-edit') {
+    pick.edit = !pick.edit;
+    renderPicker();
+    return;
+  }
+  if (a === 'favorite') { toggleFavorite(el); return; }
   if (a === 'toggle-sports') { renderSportPick(!el.classList.contains('open')); return; }
   if (a === 'react') { closeSheet(); toggleReaction(el.dataset.id, el.dataset.emoji); return; }
   if (a === 'react-menu') { reactMenu(el); return; }
@@ -2275,7 +2290,7 @@ for (const root of [$app, $sheet]) {
 $sheet.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && ADD[e.target.name]) { e.preventDefault(); ADD[e.target.name](); }
   if (e.key === 'Enter' && e.target.name === 'cat_name') { e.preventDefault(); e.target.closest('.ask').answer('save'); }
-  if (e.key === 'Enter' && e.target.name === 'title') { e.preventDefault(); e.target.blur(); } // Tastatur zu, nicht speichern
+  if (e.key === 'Enter' && ['title', 'sport_q'].includes(e.target.name)) { e.preventDefault(); e.target.blur(); } // Tastatur zu, nicht speichern
 });
 $app.addEventListener('input', (e) => {
   if (e.target.name !== 'people' || topPage()?.kind !== 'friends') return;
@@ -2290,6 +2305,7 @@ window.visualViewport?.addEventListener('resize', fitKeyboard);
 window.visualViewport?.addEventListener('scroll', fitKeyboard);
 // Eingabe wächst mit dem Namen
 $sheet.addEventListener('input', (e) => {
+  if (e.target.name === 'sport_q') { pick.q = e.target.value; renderPicker(); return; }
   const reactTo = e.target.dataset.reactInput;
   if (reactTo) {
     const emoji = firstEmoji(e.target.value);
