@@ -1253,10 +1253,10 @@ async function invite() {
     else { await navigator.clipboard.writeText(url); toast('Link kopiert.'); }
   } catch (e) { if (e.name !== 'AbortError') toast('Das Teilen hat nicht geklappt.', true); }
 }
-// Benachrichtigungen: einmal fragen, sobald jemand in der Crew ist
+// Benachrichtigungen: einmal fragen, sobald jemand in der Crew ist und das erste eigene Training gespeichert ist
 const push = createPush({ api, rerender: () => { if (!typing()) render(); } });
 function askPush() {
-  if (!push.shouldAsk() || state.profiles.length < 2 || me()?.onboarded_at === null || $sheet.classList.contains('open') || state.pages.length || state.busy || typing() || swipe || back) return;
+  if (!push.shouldAsk() || state.profiles.length < 2 || !state.sessions.some((s) => s.user_id === state.user.id && s.ended_at) || me()?.onboarded_at === null || $sheet.classList.contains('open') || state.pages.length || state.busy || typing() || swipe || back) return;
   push.asked();
   openSheet(`<div class="request">${avatar(state.profiles.find((p) => p.id !== state.user.id).id)}
       <h2>Mitbekommen, wenn deine Crew trainiert?</h2>
