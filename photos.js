@@ -3,8 +3,10 @@
 // bei data-lazy erst kurz bevor es ins Blickfeld kommt.
 const STORE = 'showedup-fotos'; // kein „showedup-v…“, diese Speicher räumt sw.js auf
 const KEEP = 60; // so viele Bilder bleiben griffbereit im Arbeitsspeicher
-const AT_ONCE = 6;
-const AHEAD = 1800; // so viele Pixel vor dem Blickfeld beginnt das Laden
+const AT_ONCE = 4; // wenige gleichzeitig, damit das nächste Foto die Leitung nicht mit fernen teilt
+// So viele Pixel um das Blickfeld herum liegen die Fotos bereit: nach unten gut sechs Beiträge, nach oben zwei bis drei
+const BELOW = 4500;
+const ABOVE = 1800;
 
 // sign(pfade) liefert { Pfad: Adresse }, die Adressen gelten 24 Stunden
 export function createPhotos(sign) {
@@ -12,6 +14,7 @@ export function createPhotos(sign) {
   const loading = new Map();
   const links = new Map();
   const near = new Set(); // Bilder in der Nähe des Blickfelds
+  const soon = new Set(); // Pfade im Feed, die bald an der Reihe sind: ihre Adressen kommen gleich mit
   let round = 0; // zählt beim Abmelden hoch, damit laufende Downloads nichts mehr ablegen
 
   const key = (path) => new URL(`foto/${path}`, document.baseURI).href;
@@ -24,7 +27,12 @@ export function createPhotos(sign) {
     if (known && Date.now() - known.at < 20 * 3600e3) return known.url;
     if (!batch) {
       const b = batch = { paths: new Set() };
-      b.done = new Promise((res) => { setTimeout(res, 10); }).then(() => { batch = null; return sign([...b.paths]); })
+      b.done = new Promise((res) => { setTimeout(res, 10); }).then(() => {
+        batch = null;
+        for (const p of soon) if (!links.has(p)) b.paths.add(p);
+        soon.clear();
+        return sign([...b.paths]);
+      })
         .then((out) => { for (const p in out) links.set(p, { url: out[p], at: Date.now() }); });
     }
     batch.paths.add(path);
@@ -32,12 +40,22 @@ export function createPhotos(sign) {
     return links.get(path)?.url;
   }
 
+  // Wird ein Platz frei, kommt das Foto dran, das dem Blickfeld gerade am nächsten ist
   let active = 0;
   const waiting = [];
-  async function slot(fn) {
-    if (active >= AT_ONCE) await new Promise((res) => { waiting.push(res); });
+  async function slot(fn, el) {
+    if (active >= AT_ONCE) await new Promise((go) => { waiting.push({ go, el }); });
     active++;
-    try { return await fn(); } finally { active--; waiting.shift()?.(); }
+    try { return await fn(); } finally {
+      active--;
+      const far = waiting.map((x) => distance(x.el));
+      waiting.splice(far.indexOf(Math.min(...far)), 1)[0]?.go();
+    }
+  }
+  function distance(el) {
+    if (!el) return 1e6; // Vorrat ohne Platz auf dem Bildschirm
+    const { top, bottom } = el.getBoundingClientRect();
+    return bottom < 0 ? 1e4 - bottom : Math.max(0, top - window.innerHeight); // schon vorbei: nach allem, was noch kommt
   }
 
   function keep(path, url) {
@@ -53,9 +71,10 @@ export function createPhotos(sign) {
     return url;
   }
 
-  // needed(): false, wenn das Bild inzwischen weit weg gescrollt ist
-  async function load(path, needed) {
+  // needed(): false, wenn das Bild inzwischen weit weg gescrollt ist. el: der Platzhalter, falls es einen gibt
+  async function load(path, needed, el) {
     const mine = round;
+    soon.delete(path);
     const c = await store();
     const hit = await c?.match(key(path));
     if (hit) { const blob = await hit.blob(); return mine === round ? keep(path, URL.createObjectURL(blob)) : null; }
@@ -70,13 +89,13 @@ export function createPhotos(sign) {
       if (mine !== round) return null;
       save(c, path, blob);
       return keep(path, URL.createObjectURL(blob));
-    });
+    }, el);
   }
   const save = (c, path, blob) => c?.put(key(path), new Response(blob, { headers: { 'content-type': blob.type || 'image/jpeg' } })).catch(() => {}); // Speicher voll: dann ohne
-  function get(path, needed = () => true) {
+  function get(path, needed = () => true, el = null) {
     const known = urls.get(path);
     if (known) { urls.delete(path); urls.set(path, known); return known; }
-    if (!loading.has(path)) loading.set(path, load(path, needed).catch(() => null).finally(() => loading.delete(path)));
+    if (!loading.has(path)) loading.set(path, load(path, needed, el).catch(() => null).finally(() => loading.delete(path)));
     return loading.get(path);
   }
 
@@ -90,7 +109,7 @@ export function createPhotos(sign) {
   }
   function show(el, needed) {
     const path = el.dataset.photo;
-    const url = get(path, needed);
+    const url = get(path, needed, el);
     if (typeof url === 'string') { set(el, url); return; }
     url.then((u) => { if (u && !filled(el) && (!needed || needed())) set(el, u); });
   }
@@ -105,13 +124,13 @@ export function createPhotos(sign) {
         if (el.isConnected) el.replaceChildren(); // weit weg: Arbeitsspeicher freigeben
         else io.unobserve(el);
       }
-    }, { root: scroll, rootMargin: `${AHEAD}px 0px` }));
+    }, { root: scroll, rootMargin: `${ABOVE}px 0px ${BELOW}px` }));
     return watchers.get(scroll);
   }
   function watch(el, box) {
     const scroll = (box || el).closest('.scroll');
     if (!scroll || near.has(el)) { show(el); return; }
-    if (urls.has(el.dataset.photo)) show(el);
+    if (urls.has(el.dataset.photo)) show(el); else soon.add(el.dataset.photo);
     watcher(scroll).observe(el);
   }
 
@@ -159,6 +178,7 @@ export function createPhotos(sign) {
       for (const u of urls.values()) URL.revokeObjectURL(u);
       urls.clear();
       links.clear();
+      soon.clear();
       try { await window.caches?.delete(STORE); } catch { /* egal */ }
     },
   };
