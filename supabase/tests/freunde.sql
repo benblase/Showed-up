@@ -38,6 +38,9 @@ insert into public.comments (session_id, user_id, body) values (t.id('sLena'), t
 set role authenticated;
 select t.as('Ben');
 select t.ok((select count(*) from public.profiles) = 2 and t.rel('Lena') = 'friend', 'Ben und Lena sind verbunden');
+select t.ok((select count(*) from public.private_notes) = 1, 'Ben sieht die Chat-Texte');
+update public.private_notes set note = 'neu';
+select t.ok((select note from public.private_notes) = 'neu', 'Ben ändert seinen Chat-Text');
 select t.ok((select array_agg(body) from public.comments) = '{yo}', 'Kommentar von Nicht-Freund ist unsichtbar');
 select t.fails('select * from private.friendships', 'Tabelle friendships lesen');
 select t.fails('select * from private.members', 'E-Mails lesen');
@@ -68,6 +71,7 @@ select t.as('Ozan');
 select t.ok(public.ask_friend(t.id('Ben')) = 'friend', 'beide wollen: verbunden');
 select t.ok((select count(distinct user_id) from public.sessions) = 2 and (select count(*) from storage.objects) = 2, 'Ozan sieht Ben, nicht Lena');
 insert into public.comments (session_id, user_id, body) values (t.id('sBen'), t.id('Ozan'), 'stark');
+select t.ok((select count(*) from public.private_notes) = 0 and (select count(*) from public.sessions where note is not null) = 0, 'Freund sieht die Chat-Texte nicht');
 select public.remove_friend(t.id('Ben'));
 select t.ok((select count(distinct user_id) from public.sessions) = 1, 'beendet: Ozan sieht Ben nicht mehr');
 select t.as('Ben');

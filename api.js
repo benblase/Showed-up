@@ -54,7 +54,10 @@ export function createSupabaseApi(cfg) {
   }
 
   const COMMENT_COLS = 'id, session_id, user_id, body, created_at';
-  const COLS = 'id, user_id, started_at, ended_at, note, photo_path, sport, details';
+  const COLS = 'id, user_id, started_at, ended_at, note, photo_path, sport, details, private_notes(note)';
+  // Texte aus dem Chat 2026 liegen getrennt, weil Freunde sie nicht sehen. Für die App ist es dieselbe Notiz.
+  const withNote = ({ private_notes: own, ...row }) => (own ? { ...row, note: own.note, private_note: true } : row);
+  const mapped = (res) => (res.data ? { ...res, data: withNote(res.data) } : res);
   return {
     // Ohne Netz und ohne Warten: war dieses Gerät zuletzt angemeldet?
     // Ist die Anmeldung wirklich ungültig, meldet onSignedOut das kurz danach.
@@ -132,7 +135,7 @@ export function createSupabaseApi(cfg) {
           .or(`started_at.gte."${sinceISO}",ended_at.is.null`)
           .order('started_at', { ascending: false }).order('id')
           .range(all.length, all.length + 999));
-        all.push(...page);
+        all.push(...page.map(withNote));
         if (page.length < 1000) return all;
       }
     },
@@ -141,13 +144,14 @@ export function createSupabaseApi(cfg) {
       return check(await sb.from('sessions').select('id').is('ended_at', null));
     },
     async startSession(userId, sport) {
-      return check(await sb.from('sessions').insert({ user_id: userId, sport }).select(COLS).single());
+      return check(await sb.from('sessions').insert({ user_id: userId, sport }).select(COLS).single().then(mapped));
     },
     async updateSession(session, { startedAt, endedAt, sport, details, note, photo }) {
       const photo_path = await uploadPhoto(session.user_id, photo);
-      const patch = { started_at: startedAt, ended_at: endedAt, sport, details, note: note || null };
+      const patch = { started_at: startedAt, ended_at: endedAt, sport, details, note: session.private_note ? null : note || null };
+      if (session.private_note) check(await sb.from('private_notes').update({ note: note || null }).eq('session_id', session.id));
       if (photo_path) patch.photo_path = photo_path;
-      const row = check(await sb.from('sessions').update(patch).eq('id', session.id).select(COLS).single());
+      const row = check(await sb.from('sessions').update(patch).eq('id', session.id).select(COLS).single().then(mapped));
       if (photo_path && session.photo_path) await sb.storage.from(BUCKET).remove([session.photo_path]).catch(() => {}); // ersetztes Foto
       return row;
     },
@@ -155,7 +159,7 @@ export function createSupabaseApi(cfg) {
       const photo_path = await uploadPhoto(userId, photo);
       return check(await sb.from('sessions').insert({
         user_id: userId, started_at: startedAt, ended_at: endedAt, sport, details, note: note || null, photo_path,
-      }).select(COLS).single());
+      }).select(COLS).single().then(mapped));
     },
     async deleteSession(session) {
       if (session.photo_path) await sb.storage.from(BUCKET).remove([session.photo_path]);
