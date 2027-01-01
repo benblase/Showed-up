@@ -147,9 +147,10 @@ export function createPhotos(sign) {
       keep(path, URL.createObjectURL(blob));
       save(await store(), path, blob);
     },
-    // Gelöschte und ersetzte Fotos wegräumen
+    // Nur diese Fotos behalten, alle anderen vom Gerät löschen
     async prune(paths) {
       const valid = new Set(paths.map(key));
+      for (const [p, u] of urls) if (!valid.has(key(p))) { urls.delete(p); URL.revokeObjectURL(u); }
       const c = await store();
       for (const req of (await c?.keys()) || []) if (!valid.has(req.url)) await c.delete(req);
     },

@@ -1,6 +1,15 @@
 // Datenzugriff auf Supabase. Die App spricht nur über dieses Objekt mit der Datenbank.
-// Login mit E-Mail und Passwort. Nur vorab freigegebene E-Mails haben Zugriff (Tabelle private.members).
+// Login mit E-Mail und Passwort. Jede Person sieht nur sich und bestätigte Freunde, das regelt die Datenbank.
 const BUCKET = 'checkins';
+const SIGNUP_ERRORS = {
+  closed: 'Neue Konten sind gerade nicht möglich.',
+  busy: 'Gerade melden sich zu viele an. Bitte später erneut versuchen.',
+  taken: 'Zu dieser E-Mail gibt es schon ein Konto.',
+  name_taken: 'Den Namen gibt es schon. Nimm zum Beispiel einen Buchstaben dazu.',
+  name: 'Der Name geht so nicht. Nimm Buchstaben und Zahlen, höchstens 30 Zeichen.',
+  email: 'Die E-Mail stimmt nicht.',
+  password: 'Das Passwort geht nicht. Nimm ein anderes mit mindestens 8 Zeichen.',
+};
 
 export function createSupabaseApi(cfg) {
   // Die Supabase-Bibliothek lädt erst beim ersten Zugriff, damit die App vorher schon steht
@@ -65,7 +74,10 @@ export function createSupabaseApi(cfg) {
   }
 
   const COMMENT_COLS = 'id, session_id, user_id, body, created_at';
-  const COLS = 'id, user_id, started_at, ended_at, note, photo_path, sport, details';
+  const COLS = 'id, user_id, started_at, ended_at, note, photo_path, sport, details, private_notes(note)';
+  // Texte aus dem Chat 2026 liegen getrennt, weil Freunde sie nicht sehen. Für die App ist es dieselbe Notiz.
+  const withNote = ({ private_notes: own, ...row }) => (own ? { ...row, note: own.note, private_note: true } : row);
+  const mapped = (res) => (res.data ? { ...res, data: withNote(res.data) } : res);
   const local = {
     // Ohne Netz und ohne Warten: war dieses Gerät zuletzt angemeldet?
     // Ist die Anmeldung wirklich ungültig, meldet onSignedOut das kurz danach.
@@ -82,18 +94,17 @@ export function createSupabaseApi(cfg) {
       return localStorage.getItem(ME) || myProfile();
     },
     async login(email, password) {
-      let { error } = await sb.auth.signInWithPassword({ email, password });
-      if (error && error.status >= 400 && error.status < 500 && error.status !== 429) {
-        // Erster Login dieser E-Mail: Passwort festlegen, dann anmelden
-        const res = await sb.functions.invoke('first-login', { body: { email, password } });
-        if (res.error) throw res.error;
-        if (!res.data?.claimed) throw new Error('E-Mail oder Passwort stimmt nicht.');
-        ({ error } = await sb.auth.signInWithPassword({ email, password }));
-      }
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error?.code === 'invalid_credentials') throw new Error('E-Mail oder Passwort stimmt nicht.');
       if (error) throw error;
       const id = await myProfile();
-      if (!id) { await remote.logout(); throw new Error('Diese E-Mail ist nicht freigeschaltet.'); }
+      if (!id) { await this.logout(); throw new Error('Zu dieser E-Mail gibt es kein Profil.'); }
       return id;
+    },
+    async signup(email, password, name) {
+      const { status } = check(await sb.functions.invoke('signup', { body: { email, password, name } }));
+      if (status !== 'ok') throw new Error(SIGNUP_ERRORS[status] || 'Das hat nicht geklappt. Bitte später erneut versuchen.');
+      return this.login(email, password);
     },
     async logout() {
       localStorage.removeItem(ME);
@@ -102,6 +113,11 @@ export function createSupabaseApi(cfg) {
     async getProfiles() {
       return check(await sb.from('profiles').select('id, display_name, weekly_goal, categories, created_at').order('created_at').order('id'));
     },
+    // Alle in der App: { id, display_name, relation: friend | sent | received | none, since }
+    async listPeople() { return check(await sb.rpc('people')); },
+    async askFriend(id) { return check(await sb.rpc('ask_friend', { p_id: id })); },
+    async answerFriend(id, accept) { return check(await sb.rpc('answer_friend', { p_id: id, p_accept: accept })); },
+    async removeFriend(id) { check(await sb.rpc('remove_friend', { p_id: id })); },
     async updateProfile(id, patch) {
       check(await sb.from('profiles').update(patch).eq('id', id));
     },
@@ -135,7 +151,7 @@ export function createSupabaseApi(cfg) {
           .or(`started_at.gte."${sinceISO}",ended_at.is.null`)
           .order('started_at', { ascending: false }).order('id')
           .range(all.length, all.length + 999));
-        all.push(...page);
+        all.push(...page.map(withNote));
         if (page.length < 1000) return all;
       }
     },
@@ -144,13 +160,14 @@ export function createSupabaseApi(cfg) {
       return check(await sb.from('sessions').select('id').is('ended_at', null));
     },
     async startSession(userId, sport) {
-      return check(await sb.from('sessions').insert({ user_id: userId, sport }).select(COLS).single());
+      return check(await sb.from('sessions').insert({ user_id: userId, sport }).select(COLS).single().then(mapped));
     },
     async updateSession(session, { startedAt, endedAt, sport, details, note, photo }) {
       const photo_path = await uploadPhoto(session.user_id, photo);
-      const patch = { started_at: startedAt, ended_at: endedAt, sport, details, note: note || null };
+      const patch = { started_at: startedAt, ended_at: endedAt, sport, details, note: session.private_note ? null : note || null };
+      if (session.private_note) check(await sb.from('private_notes').update({ note: note || null }).eq('session_id', session.id));
       if (photo_path) patch.photo_path = photo_path;
-      const row = check(await sb.from('sessions').update(patch).eq('id', session.id).select(COLS).single());
+      const row = check(await sb.from('sessions').update(patch).eq('id', session.id).select(COLS).single().then(mapped));
       if (photo_path && session.photo_path) await sb.storage.from(BUCKET).remove([session.photo_path]).catch(() => {}); // ersetztes Foto
       return row;
     },
@@ -158,7 +175,7 @@ export function createSupabaseApi(cfg) {
       const photo_path = await uploadPhoto(userId, photo);
       return check(await sb.from('sessions').insert({
         user_id: userId, started_at: startedAt, ended_at: endedAt, sport, details, note: note || null, photo_path,
-      }).select(COLS).single());
+      }).select(COLS).single().then(mapped));
     },
     async deleteSession(session) {
       if (session.photo_path) await sb.storage.from(BUCKET).remove([session.photo_path]);
@@ -190,6 +207,6 @@ export function createSupabaseApi(cfg) {
       return out;
     },
   };
-  for (const [name, fn] of Object.entries(remote)) local[name] = async (...args) => { await connected(); return fn(...args); };
+  for (const [name, fn] of Object.entries(remote)) local[name] = async (...args) => { await connected(); return fn.apply(remote, args); };
   return local;
 }

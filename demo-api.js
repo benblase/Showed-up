@@ -1,8 +1,8 @@
 // Demo-Modus (?demo): gleiche Schnittstelle wie api.js, Daten nur lokal im Browser.
 // Zum Ausprobieren ohne Supabase. Fotos bleiben nur bis zum Neuladen erhalten.
-import { SPORT_PATHS } from './icons.js?v=35';
+import { SPORT_PATHS } from './icons.js?v=36';
 
-const KEY = 'showedup-demo-v7';
+const KEY = 'showedup-demo-v8';
 const ME = 'demo-ben';
 const PARTNER = 'demo-lena';
 
@@ -79,11 +79,26 @@ export function createDemoApi() {
     photos[path] = URL.createObjectURL(blob);
     return path;
   };
+  db.people ||= [
+    { id: PARTNER, display_name: 'Lena', relation: 'friend' }, { id: 'demo-ozan', display_name: 'Ozan', relation: 'received', since: '2027-01-01' },
+    { id: 'demo-henna', display_name: 'Henna', relation: 'sent' }, { id: 'demo-bani', display_name: 'Bani', relation: 'none' }, { id: 'demo-arista', display_name: 'Arista', relation: 'none' },
+  ];
+  const relate = (id, relation) => {
+    const p = db.people.find((x) => x.id === id);
+    p.relation = relation;
+    if (relation === 'friend' && !db.profiles.some((x) => x.id === id)) db.profiles.push({ id, display_name: p.display_name, weekly_goal: 3, created_at: new Date().toISOString() });
+    save();
+  };
+  const friends = () => [ME, ...db.people.filter((p) => p.relation === 'friend').map((p) => p.id)];
   save();
 
   return {
     demo: true,
-    async getProfiles() { await wait(); return structuredClone(db.profiles); },
+    async getProfiles() { await wait(); return structuredClone(db.profiles.filter((p) => friends().includes(p.id))); },
+    async listPeople() { return structuredClone(db.people); },
+    async askFriend(id) { await wait(); relate(id, 'sent'); },
+    async answerFriend(id, accept) { await wait(); relate(id, accept ? 'friend' : 'none'); },
+    async removeFriend(id) { await wait(); relate(id, 'none'); },
     async currentUser() { return ME; }, // Demo startet direkt als Ben
     async updateProfile(id, patch) { Object.assign(db.profiles.find((p) => p.id === id), patch); save(); },
     async avatars() { return { ...avatars }; },
@@ -91,10 +106,10 @@ export function createDemoApi() {
     async listSessions(sinceISO) {
       await wait();
       return structuredClone(db.sessions
-        .filter((s) => s.started_at >= sinceISO || !s.ended_at)
+        .filter((s) => friends().includes(s.user_id) && (s.started_at >= sinceISO || !s.ended_at))
         .sort((a, b) => b.started_at.localeCompare(a.started_at)));
     },
-    async listActive() { return db.sessions.filter((s) => !s.ended_at).map(({ id }) => ({ id })); },
+    async listActive() { return db.sessions.filter((s) => !s.ended_at && friends().includes(s.user_id)).map(({ id }) => ({ id })); },
     async startSession(userId, sport) {
       if (db.sessions.some((s) => s.user_id === userId && !s.ended_at)) throw new Error('Es läuft bereits eine Session.');
       const s = { id: crypto.randomUUID(), user_id: userId, started_at: new Date().toISOString(), ended_at: null, sport, details: {}, note: null, photo_path: null };
