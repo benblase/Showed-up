@@ -13,7 +13,12 @@ const cfg = window.SHOWED_UP_CONFIG || {};
 const DEMO = cfg.demo === true || new URLSearchParams(location.search).has('demo');
 const configured = Boolean(cfg.url && cfg.anonKey && !cfg.url.startsWith('DEINE'));
 const api = DEMO ? (await import(`./demo-api.js${new URL(import.meta.url).search}`)).createDemoApi() : configured ? createSupabaseApi(cfg) : null;
-const photos = createPhotos((paths) => api.photoUrls(paths));
+// Zu den gesuchten Fotos gleich die Adressen der nächsten im Feed mitholen, das spart beim Scrollen Wartezeit
+const photos = createPhotos((paths) => {
+  const all = state.sessions.map((s) => s.photo_path).filter(Boolean);
+  const at = all.indexOf(paths[paths.length - 1]);
+  return api.photoUrls([...new Set([...paths, ...(at < 0 ? [] : all.slice(at + 1, at + 31))])]);
+});
 const FEED_FIRST = 10; // so viele Karten zeichnet der Feed zuerst, beim Scrollen kommen FEED_MORE dazu
 const FEED_MORE = 20;
 
@@ -282,6 +287,7 @@ function showStage(el) {
     x.id = x === el ? 'scroll' : '';
     x.firstElementChild.id = x === el ? 'view' : '';
   }
+  photos.wake(el);
 }
 // Inhalt über der unteren Leiste: der gewählte Tab oder die oberste Unterseite.
 // Eine Unterseite ist ein Eintrag { kind, … } in state.pages. PAGES[kind](page) liefert { title, count, html }.
@@ -1125,6 +1131,7 @@ function backMove(e) {
     back.under.classList.add('under');
     back.under.inert = true;
     back.under.classList.remove('off');
+    photos.wake(back.under);
     tick();
     back.under.scrollTop = topPage().y;
     back.el.classList.add('dragging');
@@ -1774,14 +1781,15 @@ async function load() {
   loadAvatars().catch(() => {}).then(() => { if (state.user === user) settleIn(); });
 }
 // Wenn alles steht: fehlende Bilder noch einmal versuchen, andere Tabs und die nächsten Fotos vorbereiten
-let tidied = false;
+let tidied = null; // Liste, zu der schon aufgeräumt ist
 function settleIn() {
   photos.fill($app);
   warmUp();
   photos.prefetch([...photoSessions(), ...endedSessions(state.sessions).slice(0, FEED_FIRST)].map((s) => s.photo_path).filter(Boolean));
-  if (tidied || state.loadError) return;
-  tidied = true;
-  setTimeout(() => { if (state.user) photos.prune([...state.sessions.map((s) => s.photo_path), ...Object.values(state.avatars)].filter(Boolean)); }, 8000);
+  if (tidied === state.sessions || state.loadError) return;
+  tidied = state.sessions;
+  // Fotos, die zu keiner geladenen Session oder Person mehr gehören, vom Gerät löschen
+  setTimeout(() => { if (state.user) photos.prune([...state.sessions.map((s) => s.photo_path), ...Object.values(state.avatars)].filter(Boolean)); }, 2000);
 }
 
 const typing = () => document.activeElement?.matches('[data-form=profile] input');

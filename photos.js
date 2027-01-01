@@ -95,26 +95,24 @@ export function createPhotos(sign) {
     url.then((u) => { if (u && !filled(el) && (!needed || needed())) set(el, u); });
   }
 
-  let io = null;
-  let root = null;
+  const watchers = new WeakMap(); // Scrollbereich -> Beobachter
+  function watcher(scroll) {
+    if (!watchers.has(scroll)) watchers.set(scroll, new IntersectionObserver((entries, io) => {
+      if (scroll.classList.contains('off')) return; // ausgeblendeter Tab: nichts anfassen, wake() setzt neu an
+      for (const { target: el, isIntersecting } of entries) {
+        if (isIntersecting) { near.add(el); if (!filled(el)) show(el, () => near.has(el)); continue; }
+        near.delete(el);
+        if (el.isConnected) el.replaceChildren(); // weit weg: Arbeitsspeicher freigeben
+        else io.unobserve(el);
+      }
+    }, { root: scroll, rootMargin: `${AHEAD}px 0px` }));
+    return watchers.get(scroll);
+  }
   function watch(el, box) {
     const scroll = (box || el).closest('.scroll');
-    if (!scroll) { show(el); return; }
-    if (root !== scroll) {
-      io?.disconnect();
-      near.clear();
-      root = scroll;
-      io = new IntersectionObserver((entries) => {
-        for (const { target: t, isIntersecting } of entries) {
-          if (isIntersecting) { near.add(t); if (!filled(t)) show(t, () => near.has(t)); continue; }
-          near.delete(t);
-          if (!t.isConnected) io.unobserve(t);
-          else if (!scroll.classList.contains('off')) t.replaceChildren(); // weit weg: Arbeitsspeicher freigeben. Im ausgeblendeten Tab bleibt es stehen
-        }
-      }, { root, rootMargin: `${AHEAD}px 0px` });
-    }
-    if (near.has(el)) show(el, () => near.has(el));
-    else { if (urls.has(el.dataset.photo)) show(el); io.observe(el); }
+    if (!scroll || near.has(el)) { show(el); return; }
+    if (urls.has(el.dataset.photo)) show(el);
+    watcher(scroll).observe(el);
   }
 
   // Räumt iOS die Bilder im Hintergrund aus dem Arbeitsspeicher, noch einmal vom Gerät holen
@@ -135,6 +133,11 @@ export function createPhotos(sign) {
         if (filled(x)) continue;
         if ('lazy' in x.dataset) watch(x, box); else show(x);
       }
+    },
+    // Ein Tab wird wieder sichtbar: neu prüfen, welche Bilder gebraucht werden
+    wake(scroll) {
+      const io = watcher(scroll);
+      for (const x of scroll.querySelectorAll('[data-lazy]')) { io.unobserve(x); io.observe(x); }
     },
     get, // Adresse, wenn das Bild bereitliegt, sonst ein Versprechen darauf
     async prefetch(paths) { for (const p of paths) await get(p); },
