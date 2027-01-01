@@ -63,6 +63,12 @@ function placeholder(sport) {
 export function createDemoApi() {
   let db;
   try { db = JSON.parse(localStorage.getItem(KEY)) || seed(); } catch { db = seed(); }
+  if (!db.reactions) { // ein paar Beispiele an den neuesten Sessions
+    const at = (uid) => db.sessions.filter((s) => s.user_id === uid && s.ended_at).sort((a, b) => b.started_at.localeCompare(a.started_at))[0]?.id;
+    const now = new Date().toISOString();
+    db.reactions = [[ME, PARTNER, '🔥'], [ME, PARTNER, '💪'], [PARTNER, ME, '👏']].map(([of, by, emoji]) => ({ session_id: at(of), user_id: by, emoji }));
+    db.comments = [{ id: crypto.randomUUID(), session_id: at(ME), user_id: PARTNER, body: 'Stark! Morgen zusammen?', created_at: now }];
+  }
   const photos = {};
   const avatars = {};
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* egal */ } };
@@ -104,6 +110,19 @@ export function createDemoApi() {
       db.sessions.push(s); save(); return structuredClone(s);
     },
     async deleteSession(session) { db.sessions = db.sessions.filter((s) => s.id !== session.id); save(); },
+    async listSocial() { return structuredClone({ reactions: db.reactions, comments: db.comments }); },
+    async setReaction(row, on) {
+      await wait();
+      db.reactions = db.reactions.filter((r) => !(r.session_id === row.session_id && r.user_id === row.user_id && r.emoji === row.emoji));
+      if (on) db.reactions.push({ ...row });
+      save();
+    },
+    async addComment(row) {
+      await wait();
+      const c = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...row };
+      db.comments.push(c); save(); return { ...c };
+    },
+    async deleteComment(id) { db.comments = db.comments.filter((c) => c.id !== id); save(); },
     async photoUrls(paths) {
       const out = {};
       for (const p of paths) {

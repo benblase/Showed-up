@@ -32,6 +32,19 @@ export function createSupabaseApi(cfg) {
     return id;
   }
 
+  // Alle Zeilen einer Tabelle; Supabase liefert höchstens 1000 pro Abfrage
+  async function allRows(table, cols, ...order) {
+    const all = [];
+    for (;;) {
+      let q = sb.from(table).select(cols);
+      for (const o of order) q = q.order(o);
+      const page = check(await q.range(all.length, all.length + 999));
+      all.push(...page);
+      if (page.length < 1000) return all;
+    }
+  }
+
+  const COMMENT_COLS = 'id, session_id, user_id, body, created_at';
   const COLS = 'id, user_id, started_at, ended_at, note, photo_path, sport, details';
   return {
     // Ohne Netz und ohne Warten: war dieses Gerät zuletzt angemeldet?
@@ -130,6 +143,24 @@ export function createSupabaseApi(cfg) {
     async deleteSession(session) {
       if (session.photo_path) await sb.storage.from(BUCKET).remove([session.photo_path]);
       check(await sb.from('sessions').delete().eq('id', session.id));
+    },
+    // Reaktionen und Kommentare zu allen Sessions, älteste zuerst
+    async listSocial() {
+      const [reactions, comments] = await Promise.all([
+        allRows('reactions', 'session_id, user_id, emoji', 'created_at', 'session_id', 'user_id', 'emoji'),
+        allRows('comments', COMMENT_COLS, 'created_at', 'id'),
+      ]);
+      return { reactions, comments };
+    },
+    async setReaction(row, on) {
+      if (on) check(await sb.from('reactions').upsert(row, { onConflict: 'session_id,user_id,emoji', ignoreDuplicates: true }));
+      else check(await sb.from('reactions').delete().match(row));
+    },
+    async addComment(row) {
+      return check(await sb.from('comments').insert(row).select(COMMENT_COLS).single());
+    },
+    async deleteComment(id) {
+      check(await sb.from('comments').delete().eq('id', id));
     },
     async photoUrls(paths) {
       if (!paths.length) return {};
