@@ -4,7 +4,7 @@ import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js';
 import { ICON, sportIcon } from './icons.js';
 import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js';
 
-const VERSION = '1.9.0';
+const VERSION = '1.11.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -15,7 +15,7 @@ const configured = Boolean(cfg.url && cfg.anonKey && !cfg.url.startsWith('DEINE'
 const api = DEMO ? createDemoApi() : configured ? createSupabaseApi(cfg) : null;
 
 const state = {
-  ready: false, user: null, profiles: [], sessions: [], avatars: {}, photoUrls: {}, photoUrlsAt: 0, rev: 0,
+  ready: false, user: null, profiles: [], sessions: [], reactions: [], comments: [], avatars: {}, photoUrls: {}, photoUrlsAt: 0, rev: 0,
   tab: 'home', busy: false, loadError: null, feedCount: 40,
 };
 const $app = document.getElementById('app');
@@ -415,7 +415,112 @@ function postCard(s) {
     <h4 class="post-sport"><i class="sicon">${sportIcon(s.sport)}</i><span>${esc(sportName(s.sport))}${d.with?.length ? ` mit ${esc(joinNames(d.with))}` : ''}</span></h4>
     ${url ? `<img class="post-photo" src="${esc(url)}" alt="Foto zur Session" loading="lazy" data-action="photo" data-url="${esc(url)}">` : s.photo_path ? '<div class="post-photo"></div>' : ''}
     ${body ? `<div class="post-body">${body}</div>` : ''}
+    ${socialBar(s)}
   </article>`;
+}
+
+// ---------- Reaktionen und Kommentare ----------
+const EMOJIS = ['💪', '🔥', '👏', '❤️', '😂', '😍', '🥵', '🤯', '🏆', '🎉', '👀'];
+const commentsOf = (id) => state.comments.filter((c) => c.session_id === id);
+const isReaction = (r, x) => r.session_id === x.session_id && r.user_id === x.user_id && r.emoji === x.emoji;
+function socialBar(s) {
+  const byEmoji = new Map();
+  for (const r of state.reactions) if (r.session_id === s.id) byEmoji.set(r.emoji, [...(byEmoji.get(r.emoji) || []), r.user_id]);
+  const chips = [...byEmoji].map(([emoji, ids]) => {
+    const mine = ids.includes(state.user.id);
+    return `<button class="react ${mine ? 'on' : ''}" data-action="react" data-id="${s.id}" data-emoji="${esc(emoji)}" aria-pressed="${mine}" aria-label="${esc(emoji)} von ${esc(joinNames(ids.map(nameOf)))}">${esc(emoji)}${ids.length > 1 ? `<b>${ids.length}</b>` : ''}</button>`;
+  }).join('');
+  const comments = commentsOf(s.id);
+  return `<div class="social" data-social="${s.id}">
+    <div class="social-row">${chips}
+      <button class="react add" data-action="react-menu" data-id="${s.id}" aria-label="Reagieren">${ICON.smiley}</button>
+      <button class="react add" data-action="comments" data-id="${s.id}" aria-label="Kommentieren">${ICON.comment}</button>
+    </div>
+    ${comments.length ? `<button class="social-comments" data-action="comments" data-id="${s.id}">${comments.length > 2 ? `<span class="more">Alle ${comments.length} Kommentare ansehen</span>` : ''}${comments.slice(-2).map((c) => `<span><b>${esc(nameOf(c.user_id))}</b> ${esc(c.body)}</span>`).join('')}</button>` : ''}
+  </div>`;
+}
+// Nur die Leiste der Karte austauschen, damit die Fotos beim Reagieren nicht neu laden
+function socialChanged(id) {
+  state.rev++;
+  saveCache();
+  const s = state.sessions.find((x) => x.id === id);
+  if (s) document.querySelectorAll(`[data-social="${id}"]`).forEach((el) => { el.outerHTML = socialBar(s); });
+  const view = document.getElementById('view');
+  if (view) drawn.delete(view); // der gemerkte Stand passt nicht mehr
+}
+// Sofort anzeigen und der Reihe nach speichern, auch bei schnellem Tippen
+let reactQueue = Promise.resolve();
+function toggleReaction(id, emoji) {
+  const row = { session_id: id, user_id: state.user.id, emoji };
+  const on = !state.reactions.some((r) => isReaction(r, row));
+  const show = (v) => {
+    state.reactions = state.reactions.filter((r) => !isReaction(r, row));
+    if (v) state.reactions.push(row);
+    socialChanged(id);
+  };
+  show(on);
+  reactQueue = reactQueue.then(() => api.setReaction(row, on)).then(
+    () => { state.rev++; }, // ein Laden von davor ist jetzt veraltet
+    (e) => { if (state.user?.id === row.user_id) { show(!on); toast(errMsg(e), true); } },
+  );
+}
+// Erstes Emoji aus einer Eingabe, auch zusammengesetzte wie 🏋️‍♀️ oder Flaggen
+function firstEmoji(text) {
+  const parts = window.Intl?.Segmenter ? [...new Intl.Segmenter('de', { granularity: 'grapheme' }).segment(text)].map((x) => x.segment) : [text.trim()];
+  return parts.find((p) => /\p{Extended_Pictographic}|\p{Regional_Indicator}{2}|\u20e3/u.test(p) && p.length <= 16);
+}
+function reactMenu(btn) {
+  const b = btn.getBoundingClientRect();
+  const { id } = btn.dataset;
+  const mine = new Set(state.reactions.filter((r) => r.session_id === id && r.user_id === state.user.id).map((r) => r.emoji));
+  const width = Math.min(312, window.innerWidth - 24);
+  const left = Math.max(12, Math.min(b.left, window.innerWidth - width - 12));
+  $sheet.innerHTML = `<div class="backdrop clear" data-action="close-sheet"></div>
+    <div class="menu emoji-menu" style="left:${Math.round(left)}px;width:${width}px;${b.top > 190 ? `bottom:${Math.round(window.innerHeight - b.top + 8)}px` : `top:${Math.round(b.bottom + 8)}px`}">
+      ${EMOJIS.map((e) => `<button class="${mine.has(e) ? 'on' : ''}" data-action="react" data-id="${id}" data-emoji="${e}" aria-label="${e}">${e}</button>`).join('')}
+      <input data-react-input="${id}" placeholder="+" aria-label="Anderes Emoji" autocomplete="off" autocorrect="off">
+    </div>`;
+  $sheet.classList.add('open');
+}
+function commentList(id) {
+  const list = commentsOf(id);
+  const today = dayKey(new Date());
+  return list.map((c) => {
+    const day = dayKey(c.created_at);
+    const when = day === today ? `${fmtTime(c.created_at)} Uhr` : new Date(c.created_at).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' });
+    return `<div class="comment" style="--c:${colorOf(c.user_id)}">${avatar(c.user_id)}<div><header><b>${esc(nameOf(c.user_id))}</b><time>${when}</time>${c.user_id === state.user.id ? `<button type="button" data-action="comment-delete" data-id="${c.id}">Löschen</button>` : ''}</header><p>${esc(c.body)}</p></div></div>`;
+  }).join('') || '<div class="empty">Noch keine Kommentare.</div>';
+}
+function commentsSheet(id) {
+  openSheet(`<div class="sheet-bar">
+      <button type="button" class="link" data-action="close-sheet">Fertig</button>
+      <h2>Kommentare</h2><span></span>
+    </div>
+    <div class="comment-list" id="comment-list" data-id="${id}">${commentList(id)}</div>
+    <form class="comment-form" data-form="comment" data-id="${id}">
+      <input name="body" maxlength="500" placeholder="Kommentar" aria-label="Kommentar" autocomplete="off" enterkeyhint="send">
+      <button class="send" aria-label="Senden">${ICON.send}</button>
+    </form>`, 'comments');
+  fitKeyboard();
+  const el = document.getElementById('comment-list');
+  el.scrollTop = el.scrollHeight;
+  if (!commentsOf(id).length) $sheet.querySelector('.comment-form input').focus();
+}
+function drawComments(toEnd) {
+  const el = document.getElementById('comment-list');
+  if (!el) return;
+  el.innerHTML = commentList(el.dataset.id);
+  if (toEnd) el.scrollTop = el.scrollHeight;
+}
+// Das Kommentarfeld bleibt über der iPhone-Tastatur
+function fitKeyboard() {
+  const body = $sheet.querySelector('.sheet-body.comments');
+  const vv = window.visualViewport;
+  if (!body || !vv) return;
+  const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+  body.style.bottom = `${kb}px`;
+  body.style.maxHeight = kb > 80 ? `${vv.height - 12}px` : '';
+  body.classList.toggle('typing', kb > 80);
 }
 
 // Statistik: nur die eigene Leistung. Zeitraum oben = Einheit der Balken, gewechselt wird per Wischen.
@@ -1182,20 +1287,20 @@ const CACHE = 'showedup-cache-v1';
 const URL_TTL = 23 * 3600e3; // Foto-Links gelten 24 Stunden
 function saveCache() {
   if (api.demo || !state.user) return;
-  const { profiles, sessions, avatars, photoUrls, photoUrlsAt } = state;
-  try { localStorage.setItem(CACHE, JSON.stringify({ user: state.user.id, profiles, sessions, avatars, photoUrls, photoUrlsAt })); } catch { /* Speicher voll: dann ohne */ }
+  const { profiles, sessions, reactions, comments, avatars, photoUrls, photoUrlsAt } = state;
+  try { localStorage.setItem(CACHE, JSON.stringify({ user: state.user.id, profiles, sessions, reactions, comments, avatars, photoUrls, photoUrlsAt })); } catch { /* Speicher voll: dann ohne */ }
 }
 function loadCache() {
   try {
     const c = JSON.parse(localStorage.getItem(CACHE));
     if (!c || c.user !== state.user.id || !c.profiles.length) return false;
-    Object.assign(state, { profiles: c.profiles, sessions: c.sessions, avatars: c.avatars || {}, photoUrls: c.photoUrls || {}, photoUrlsAt: c.photoUrlsAt || 0 });
+    Object.assign(state, { profiles: c.profiles, sessions: c.sessions, reactions: c.reactions || [], comments: c.comments || [], avatars: c.avatars || {}, photoUrls: c.photoUrls || {}, photoUrlsAt: c.photoUrlsAt || 0 });
     return true;
   } catch { return false; }
 }
 function signedOut() {
   try { localStorage.removeItem(CACHE); } catch { /* egal */ }
-  Object.assign(state, { user: null, profiles: [], sessions: [], avatars: {}, photoUrls: {}, photoUrlsAt: 0, tab: 'home', loadError: null, statsAnchor: null, list: null });
+  Object.assign(state, { user: null, profiles: [], sessions: [], reactions: [], comments: [], avatars: {}, photoUrls: {}, photoUrlsAt: 0, tab: 'home', loadError: null, statsAnchor: null, list: null });
   state.rev++;
   if ($sheet.classList.contains('open')) closeSheet();
   render();
@@ -1220,13 +1325,13 @@ async function load() {
   const user = state.user;
   try {
     const since = '2000-01-01T00:00:00Z'; // alle Sessions (für Statistik früherer Monate und Jahre)
-    let rev, profiles, sessions;
+    let rev, profiles, sessions, social;
     do { // währenddessen etwas gespeichert? Dann ist die Antwort veraltet
       rev = state.rev;
-      [profiles, sessions] = await Promise.all([api.getProfiles(), api.listSessions(since)]);
+      [profiles, sessions, social] = await Promise.all([api.getProfiles(), api.listSessions(since), api.listSocial()]);
       if (state.user !== user) return;
     } while (rev !== state.rev);
-    Object.assign(state, { profiles, sessions, loadError: null });
+    Object.assign(state, { profiles, sessions, ...social, loadError: null });
     saveCache();
   } catch (e) {
     if (state.user !== user) return;
@@ -1235,6 +1340,7 @@ async function load() {
   state.ready = true;
   // Beim Tippen im Profil nicht dazwischenfunken
   if (!typing()) render();
+  drawComments();
   loadAvatars().catch(() => {});
   loadPhotos().catch(() => {}); // Fotos halten den Start nicht auf
 }
@@ -1338,6 +1444,21 @@ async function onAction(el, x) {
     return;
   }
   if (a === 'toggle-sports') { renderSportPick(!el.classList.contains('open')); return; }
+  if (a === 'react') { closeSheet(); toggleReaction(el.dataset.id, el.dataset.emoji); return; }
+  if (a === 'react-menu') { reactMenu(el); return; }
+  if (a === 'comments') { commentsSheet(el.dataset.id); return; }
+  if (a === 'comment-delete') {
+    const c = state.comments.find((x) => x.id === el.dataset.id);
+    if (c && confirm('Diesen Kommentar löschen?')) {
+      await run(async () => {
+        await api.deleteComment(c.id);
+        state.comments = state.comments.filter((x) => x.id !== c.id);
+        socialChanged(c.session_id);
+        drawComments();
+      });
+    }
+    return;
+  }
   if (a === 'post-menu') { postMenu(el); return; }
   if (a === 'edit') { sessionSheet('edit', el.dataset.id); return; }
   if (a === 'ask') { $sheet.querySelector('.ask')?.answer(el.dataset.v); return; }
@@ -1447,6 +1568,19 @@ async function onSubmit(formEl) {
     }, 'Profil gespeichert.');
     return;
   }
+  if (kind === 'comment') {
+    const body = f.get('body').trim();
+    const { id } = formEl.dataset;
+    if (!body) return;
+    await run(async () => {
+      const row = await api.addComment({ session_id: id, user_id: state.user.id, body });
+      state.comments = [...state.comments.filter((c) => c.id !== row.id), row];
+      formEl.reset();
+      socialChanged(id);
+      drawComments(true);
+    });
+    return;
+  }
   if (kind === 'session') await saveSession(f);
 }
 
@@ -1472,8 +1606,18 @@ $app.addEventListener('change', (e) => {
   const file = e.target.dataset.action === 'pick-avatar' && e.target.files?.[0];
   if (file) { saveAvatar(file); e.target.value = ''; }
 });
+window.visualViewport?.addEventListener('resize', fitKeyboard);
+window.visualViewport?.addEventListener('scroll', fitKeyboard);
 // Eingabe wächst mit dem Namen
 $sheet.addEventListener('input', (e) => {
+  const reactTo = e.target.dataset.reactInput;
+  if (reactTo) {
+    const emoji = firstEmoji(e.target.value);
+    if (!emoji) { e.target.value = ''; return; }
+    closeSheet();
+    if (!state.reactions.some((r) => isReaction(r, { session_id: reactTo, user_id: state.user.id, emoji }))) toggleReaction(reactTo, emoji);
+    return;
+  }
   if (ADD[e.target.name]) e.target.parentElement.dataset.v = e.target.value || e.target.placeholder;
 });
 // iOS lässt die Seite nach dem Schließen der Tastatur manchmal verschoben stehen

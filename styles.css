@@ -473,3 +473,37 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
   .rc-row { min-height: 44px; padding: 6px 0; }
   .rc-year-dots { gap: 3px; }
 }
+
+/* Reaktionen und Kommentare */
+.social { padding: 12px 16px 16px; }
+.post-body + .social { padding-top: 0; }
+.social-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.react { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 40px; min-width: 48px; padding: 0 12px; border: 1.5px solid transparent; border-radius: 999px; background: var(--surface-2); font-size: 1.15rem; line-height: 1; }
+.react b { font-size: 0.86rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.react.on { background: var(--accent-soft); border-color: var(--accent); }
+.react.add { color: var(--ink-2); }
+.react.add svg { width: 21px; height: 21px; }
+.react:active { opacity: 0.55; }
+.list .react:not(.on) { background: var(--surface); }
+.social-comments { display: grid; gap: 5px; width: 100%; margin-top: 8px; padding: 6px 0 0; border: 0; background: none; text-align: left; font-size: 0.95rem; line-height: 1.35; }
+.social-comments span { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.social-comments .more { color: var(--muted); font-weight: 600; }
+.emoji-menu { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; padding: 8px; }
+.menu.emoji-menu button { border: 0; padding: 0; height: 48px; text-align: center; font-size: 1.6rem; line-height: 1; border-radius: 12px; }
+.menu.emoji-menu button.on { background: var(--accent-soft); }
+.emoji-menu input { margin: 0; padding: 0; height: 48px; border: 0; border-radius: 12px; background: var(--surface-2); text-align: center; font-size: 1.5rem; font-weight: 600; }
+.sheet-body.comments { display: flex; flex-direction: column; overflow: hidden; padding-bottom: calc(var(--safe-bottom) + 12px); }
+.sheet-body.comments.typing { padding-bottom: 12px; }
+.sheet-body.comments .sheet-bar { flex: none; }
+.comment-list { flex: 1 1 auto; min-height: 120px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.comment-list .empty { padding: 40px 20px; }
+.comment { display: flex; gap: 10px; padding: 8px 0; }
+.comment > div { flex: 1; min-width: 0; }
+.comment header { display: flex; align-items: baseline; gap: 8px; }
+.comment time { font-size: 0.82rem; color: var(--muted); font-weight: 600; }
+.comment header button { margin: -12px 0 -12px auto; padding: 12px 0 12px 12px; border: 0; background: none; color: var(--muted); font-size: 0.82rem; font-weight: 600; }
+.comment p { margin: 2px 0 0; overflow-wrap: anywhere; line-height: 1.4; }
+.comment-form { flex: none; display: flex; gap: 8px; align-items: center; padding-top: 10px; }
+.comment-form input { margin: 0; border-radius: 999px; padding: 12px 18px; }
+.send { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border: 0; border-radius: 50%; background: var(--ink); color: #fff; }
+.send svg { width: 20px; height: 20px; }
