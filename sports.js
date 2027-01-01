@@ -98,8 +98,9 @@ export const SPORT_GROUPS = [
 ];
 export const SPORTS = SPORT_GROUPS.flatMap((g) => g.sports.map((s) => ({ ...s, group: g.id })));
 
-// Favoriten (profiles.favorites): Sport-ids in Reihenfolge. Ohne eigene Wahl füllt DEFAULT_FAVORITES auf.
-export const DEFAULT_FAVORITES = ['gym', 'run', 'bike', 'mobility', 'padel', 'swim'];
+// Favoriten (profiles.favorites): Sport-ids in Reihenfolge, null = nichts gewählt. Vorschläge werden nie von selbst zu Favoriten.
+export const SUGGESTED_SPORTS = ['gym', 'run', 'bike', 'mobility', 'padel', 'swim'];
+export const DEFAULT_FAVORITES = SUGGESTED_SPORTS; // alter Name, bis das Onboarding umgestellt ist
 export const MAX_FAVORITES = 12; // wie die Prüfregel favorites_shape in der Datenbank
 
 export const MIN_STEPS = 20000; // ab hier zählt der Tag, zugleich Voreinstellung im Scroll-Rad
