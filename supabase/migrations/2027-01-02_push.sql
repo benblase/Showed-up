@@ -87,6 +87,7 @@ end $$;
 create function private.push_on_session() returns trigger
 language plpgsql security definer set search_path = '' as
 $$ declare v uuid; begin
+  if new.details ? 'import' then return null; end if; -- aus Strava übernommen: steht auch nicht im Feed
   if (new.ended_at is null and new.started_at between now() - interval '3 hours' and now() + interval '5 minutes')
     or (new.ended_at is not null and (new.started_at at time zone 'Europe/Berlin')::date = (now() at time zone 'Europe/Berlin')::date) then
     for v in select private.friends_of(new.user_id) loop

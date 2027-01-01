@@ -38,6 +38,8 @@ select t.got();
 set role authenticated;
 insert into public.sessions (user_id, started_at, ended_at) values (t.id('Lena'), now() - interval '3 days', now() - interval '3 days'); reset role;
 select t.ok(t.got() = '', 'ältere Trainings melden nichts');
+insert into public.sessions (user_id, started_at, ended_at, details) values (t.id('Lena'), now(), now(), '{"import": "2027-01-01"}');
+select t.ok(t.got() = '', 'importierte Trainings melden nichts');
 insert into public.sessions (user_id, started_at, ended_at) values (t.id('Lena'), now(), now());
 select t.ok(t.got() = 'Ben:done Ozan:done', 'heute nachgetragen');
 
