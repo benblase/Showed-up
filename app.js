@@ -2,7 +2,7 @@ import { createSupabaseApi } from './api.js';
 import { createDemoApi } from './demo-api.js';
 import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js';
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const ME_COLOR = '#7A66E6';
 const OTHER_COLORS = ['#E0644A', '#2E9C8F', '#C98A2B'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -329,33 +329,38 @@ function feedView() {
   for (const s of done) {
     const k = whenOf(s).day;
     if (k !== lastDay) { html += `<h3 class="day-head">${dayLabel(k)}</h3>`; lastDay = k; }
-    const url = s.photo_path && state.photoUrls[s.photo_path];
-    const d = s.details || {};
-    const sp = sportById(s.sport);
-    const mins = minutesOf(s);
-    const km = Number(d.distance_km) || 0;
-    const metrics = mins || !d.no_clock ? [stat(mins >= 60 ? `${Math.floor(mins / 60)}:${pad(mins % 60)}` : mins, mins >= 60 ? 'h' : 'min')] : [];
-    if (km) metrics.push(stat(dec1(km), 'km'));
-    if (km && mins && sp.pace) { const p = mins / km; metrics.push(stat(`${Math.floor(p)}:${pad(Math.round((p % 1) * 60))}`, '/km')); }
-    if (km && mins && sp.speed) metrics.push(stat(dec1(km / (mins / 60)), 'km/h'));
-    if (stepsOf(s)) metrics.push(stat(fmtSteps(stepsOf(s)), 'Schritte'));
-    const tags = [d.variant, ...(d.workout || [])].filter(Boolean);
-    const body = [
-      metrics.length ? `<div class="stats-line">${metrics.join('')}</div>` : '',
-      tags.length ? `<div class="tags">${tags.map((t) => `<span>${esc(t)}</span>`).join('')}</div>` : '',
-      s.note ? `<p class="post-note">${esc(s.note)}</p>` : '',
-    ].join('');
-    html += `<article class="post" style="--c:${colorOf(s.user_id)}">
-      <header><span class="avatar">${esc(nameOf(s.user_id).slice(0, 1))}</span>
-        <div class="post-who"><b>${esc(nameOf(s.user_id))}</b><span>${esc(sportName(s.sport))}${s.details?.with?.length ? ` mit ${esc(joinNames(s.details.with))}` : ''}</span></div>
-        ${d.no_clock ? '' : `<time>${fmtTime(s.started_at)}</time>`}
-        ${s.user_id === uid ? `<button class="more-btn" data-action="post-menu" data-id="${s.id}" aria-label="Bearbeiten oder löschen">${ICON.more}</button>` : ''}</header>
-      ${url ? `<img class="post-photo" src="${esc(url)}" alt="Foto zur Session" loading="lazy" data-action="photo" data-url="${esc(url)}">` : s.photo_path ? '<div class="post-photo"></div>' : ''}
-      ${body ? `<div class="post-body">${body}</div>` : ''}
-    </article>`;
+    html += postCard(s);
   }
   if (ended.length > done.length) html += '<button class="btn ghost block" data-action="feed-more">Ältere anzeigen</button>';
   return html;
+}
+// Karte einer Session, im Feed und in den Listen der Statistik
+function postCard(s) {
+  const uid = state.user.id;
+  const url = s.photo_path && state.photoUrls[s.photo_path];
+  const d = s.details || {};
+  const sp = sportById(s.sport);
+  const mins = minutesOf(s);
+  const km = Number(d.distance_km) || 0;
+  const metrics = mins || !d.no_clock ? [stat(mins >= 60 ? `${Math.floor(mins / 60)}:${pad(mins % 60)}` : mins, mins >= 60 ? 'h' : 'min')] : [];
+  if (km) metrics.push(stat(dec1(km), 'km'));
+  if (km && mins && sp.pace) { const p = mins / km; metrics.push(stat(`${Math.floor(p)}:${pad(Math.round((p % 1) * 60))}`, '/km')); }
+  if (km && mins && sp.speed) metrics.push(stat(dec1(km / (mins / 60)), 'km/h'));
+  if (stepsOf(s)) metrics.push(stat(fmtSteps(stepsOf(s)), 'Schritte'));
+  const tags = [d.variant, ...(d.workout || [])].filter(Boolean);
+  const body = [
+    metrics.length ? `<div class="stats-line">${metrics.join('')}</div>` : '',
+    tags.length ? `<div class="tags">${tags.map((t) => `<span>${esc(t)}</span>`).join('')}</div>` : '',
+    s.note ? `<p class="post-note">${esc(s.note)}</p>` : '',
+  ].join('');
+  return `<article class="post" style="--c:${colorOf(s.user_id)}">
+    <header><span class="avatar">${esc(nameOf(s.user_id).slice(0, 1))}</span>
+      <div class="post-who"><b>${esc(nameOf(s.user_id))}</b><span>${esc(sportName(s.sport))}${s.details?.with?.length ? ` mit ${esc(joinNames(s.details.with))}` : ''}</span></div>
+      ${d.no_clock ? '' : `<time>${fmtTime(s.started_at)}</time>`}
+      ${s.user_id === uid ? `<button class="more-btn" data-action="post-menu" data-id="${s.id}" aria-label="Bearbeiten oder löschen">${ICON.more}</button>` : ''}</header>
+    ${url ? `<img class="post-photo" src="${esc(url)}" alt="Foto zur Session" loading="lazy" data-action="photo" data-url="${esc(url)}">` : s.photo_path ? '<div class="post-photo"></div>' : ''}
+    ${body ? `<div class="post-body">${body}</div>` : ''}
+  </article>`;
 }
 
 // Statistik: nur die eigene Leistung. Zeitraum oben = Einheit der Balken, gewechselt wird per Wischen.
@@ -401,7 +406,7 @@ function statsPage(range, anchor) {
     const prevDays = daysShowed(uid, prevFrom, new Date(prevFrom.getTime() + elapsed)).size;
     const d = days - prevDays;
     const art = prevName === 'Vorwoche' ? 'zur' : 'zum';
-    delta = `<span class="delta ${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${d > 0 ? '+' : ''}${d} ${art} ${prevName}</span>`;
+    delta = `<button class="delta ${d > 0 ? 'up' : d < 0 ? 'down' : ''}" data-action="shift" data-d="-1">${d > 0 ? '+' : ''}${d} ${art} ${prevName}</button>`;
   }
 
   // Balken: Woche und Monat = Trainingszeit pro Tag, Jahr = aktive Tage pro Monat
@@ -411,7 +416,7 @@ function statsPage(range, anchor) {
     unit = 'Tage';
     bars = nums(12).map((_, m) => ({
       v: daysShowed(uid, new Date(y, m, 1), new Date(y, m + 1, 1)).size,
-      label: 'JFMAMJJASOND'[m], cur: y === now.getFullYear() && m === now.getMonth(), future: new Date(y, m, 1) > now,
+      at: new Date(y, m, 1), label: 'JFMAMJJASOND'[m], cur: y === now.getFullYear() && m === now.getMonth(), future: new Date(y, m, 1) > now,
     }));
   } else {
     const byTime = !mine.length || timeKnown(mine);
@@ -421,7 +426,7 @@ function statsPage(range, anchor) {
     for (let d = new Date(from); d < to; d = addDays(d, 1)) {
       const dn = d.getDate();
       bars.push({
-        v: perDay[dayKey(d)] || 0,
+        v: perDay[dayKey(d)] || 0, at: d, hit: dayKey(d) in perDay,
         label: range === 'week' ? WD[(d.getDay() + 6) % 7] : [1, 8, 15, 22, 29].includes(dn) ? String(dn) : '',
         cur: dayKey(d) === dayKey(now), future: d > now,
       });
@@ -431,28 +436,29 @@ function statsPage(range, anchor) {
   const step = unit === 'min' ? (raw > 120 ? 60 : 30) : unit === 'Mal' ? 2 : (raw > 10 ? 10 : 5);
   const top = Math.ceil(raw / step) * step;
   const chart = `<div class="chart chart-${range}">
-    <div class="plot" style="--n:${bars.length}">
+    <div class="plot" style="--n:${bars.length}" data-action="bar">
       <div class="grid"><span data-v="${top} ${unit}"></span><span data-v="${top / 2}"></span><span data-v="0"></span></div>
-      ${bars.map((b) => `<div class="bar ${b.cur ? 'cur' : ''} ${b.future ? 'future' : ''}"><span style="height:${(b.v / top) * 100}%"></span></div>`).join('')}
+      ${bars.map((b) => `<div class="bar ${b.cur ? 'cur' : ''} ${b.future ? 'future' : ''}" ${b.v || b.hit ? `data-at="${dayKey(b.at)}"` : ''}><span style="height:${(b.v / top) * 100}%"></span></div>`).join('')}
     </div>
     <div class="xaxis" style="--n:${bars.length}">${bars.map((b) => `<span class="${b.cur ? 'cur' : ''}">${b.label}</span>`).join('')}</div>
   </div>`;
 
-  const row = (label, value) => `<div class="row"><span>${label}</span><b>${value}</b></div>`;
+  const span = `data-from="${dayKey(from)}" data-to="${dayKey(to)}"`;
+  const row = (label, value, by = '') => `<button class="row" data-action="list" data-by="${by}" ${span}><span>${label}</span><b>${value}${ICON.next}</b></button>`;
   const summary = [
     row('Sessions', count),
-    timeKnown(mine) ? row('Trainingszeit', fmtDur(mins)) : '',
-    km ? row('Distanz', fmtKm(km)) : '',
-    steps ? row('Schritte', fmtSteps(steps)) : '',
-    timeKnown(mine) ? row('Ø pro Session', fmtDur(Math.round(mins / timed(mine).length))) : '',
+    timeKnown(mine) ? row('Trainingszeit', fmtDur(mins), 'time') : '',
+    km ? row('Distanz', fmtKm(km), 'km') : '',
+    steps ? row('Schritte', fmtSteps(steps), 'steps') : '',
+    timeKnown(mine) ? row('Ø pro Session', fmtDur(Math.round(mins / timed(mine).length)), 'time') : '',
   ].join('');
 
   // Sportarten als Tabelle
   const showTime = timeKnown(mine);
   const bySport = {};
   for (const s of mine) { const x = (bySport[s.sport] ||= { n: 0, mins: 0 }); x.n++; x.mins += minutesOf(s); }
-  const sportRows = Object.entries(bySport).sort((a, b) => (showTime ? b[1].mins - a[1].mins : 0) || b[1].n - a[1].n).map(([id, x]) => `<div class="trow">
-      <span class="tname"><i>${sportById(id).emoji}</i>${esc(sportById(id).label)}</span><span>${x.n}</span>${showTime ? `<span>${sportById(id).noTime ? '' : `${hoursOf(x.mins)} h`}</span>` : ''}</div>`).join('');
+  const sportRows = Object.entries(bySport).sort((a, b) => (showTime ? b[1].mins - a[1].mins : 0) || b[1].n - a[1].n).map(([id, x]) => `<button class="trow" data-action="list" data-sport="${id}" ${span}>
+      <span class="tname"><i>${sportById(id).emoji}</i>${esc(sportById(id).label)}</span><span>${x.n}</span>${showTime ? `<span>${sportById(id).noTime ? '' : `${hoursOf(x.mins)} h`}</span>` : ''}${ICON.next}</button>`).join('');
 
   return `<section class="card">
       <div class="period">
@@ -461,15 +467,16 @@ function statsPage(range, anchor) {
         <button data-action="shift" data-d="1" aria-label="Zeitraum danach" ${to > now ? 'disabled' : ''}>${ICON.next}</button>
       </div>
       <div class="kpi-label">Aktive Tage</div>
-      <div class="kpi-main"><b>${days}</b>${delta}</div>
+      <div class="kpi-main"><button class="kpi" data-action="list" data-by="" ${span} aria-label="${days} aktive Tage, Sessions anzeigen">${days}</button>${delta}</div>
       ${chart}
     </section>
     <section class="card list">${summary}</section>
     ${sportRows ? `<h3 class="section">Sportarten</h3><section class="card list ${showTime ? '' : 'no-time'}">
-      <div class="trow thead"><span></span><span>Sessions</span>${showTime ? '<span>Zeit</span>' : ''}</div>${sportRows}</section>` : ''}`;
+      <div class="trow thead"><span></span><span>Sessions</span>${showTime ? '<span>Zeit</span>' : ''}<span></span></div>${sportRows}</section>` : ''}`;
 }
 
 function statsView() {
+  if (state.list) return listView();
   const uid = state.user.id;
   const now = new Date();
   const range = state.statsRange || 'month';
@@ -483,13 +490,16 @@ function statsView() {
     if (v > best.v) best = { v, w };
   }
   const when = (d) => new Date(d).toLocaleDateString('de-DE', { day: 'numeric', month: 'long' });
-  const rec = (label, sub, value) => `<div class="row"><span>${label}<small>${sub}</small></span><b>${value}</b></div>`;
+  const rec = (label, sub, value, attrs) => `<button class="row" data-action="list" ${attrs}><span>${label}<small>${sub}</small></span><b>${value}${ICON.next}</b></button>`;
+  const one = (x) => `data-from="${whenOf(x).day}" data-to="${dayKey(addDays(x.started_at, 1))}" data-id="${x.id}"`;
   const s = streak([uid]);
+  // Beginn der Serie: die laufende Woche zählt nur mit, wenn ihr Ziel schon erreicht ist
+  const streakFrom = addDays(startOfWeek(now), -7 * (weekMet([uid], startOfWeek(now)) ? Math.max(0, s - 1) : s));
   const records = [
-    longest && rec('Längste Session', `${sportById(longest.sport).label}, ${when(longest.started_at)}`, fmtDur(minutesOf(longest))),
-    farthest && Number(farthest.details?.distance_km) > 0 && rec('Weiteste Strecke', `${sportById(farthest.sport).label}, ${when(farthest.started_at)}`, fmtKm(Number(farthest.details.distance_km))),
-    best.w && rec('Beste Woche', `KW ${isoWeek(best.w)}`, `${best.v} Tage`),
-    rec('Aktuelle Serie', `Ziel: ${Math.min(7, goalOf(uid))} Tage pro Woche`, `${s} ${s === 1 ? 'Woche' : 'Wochen'}`),
+    longest && rec('Längste Session', `${sportById(longest.sport).label}, ${when(longest.started_at)}`, fmtDur(minutesOf(longest)), one(longest)),
+    farthest && Number(farthest.details?.distance_km) > 0 && rec('Weiteste Strecke', `${sportById(farthest.sport).label}, ${when(farthest.started_at)}`, fmtKm(Number(farthest.details.distance_km)), one(farthest)),
+    best.w && rec('Beste Woche', `KW ${isoWeek(best.w)}`, `${best.v} Tage`, `data-from="${dayKey(best.w)}" data-to="${dayKey(addDays(best.w, 7))}"`),
+    rec('Aktuelle Serie', `Ziel: ${Math.min(7, goalOf(uid))} Tage pro Woche`, `${s} ${s === 1 ? 'Woche' : 'Wochen'}`, `data-from="${dayKey(streakFrom)}" data-to="${dayKey(addDays(startOfWeek(now), 7))}"`),
   ].filter(Boolean).join('');
 
   return `<div class="stats-head"><h1 class="page-title">Statistik</h1></div>
@@ -501,6 +511,63 @@ function statsView() {
     </div>
     <h3 class="section">Rekorde</h3>
     <section class="card list">${records}</section>`;
+}
+
+// Liste hinter einer Zahl der Statistik: { from, to, sport, by, id, all }, Tage als 'JJJJ-MM-TT', to ausschließlich.
+// all = über alle Zeiträume, id = aufgeklappte Session
+const dayDate = (key) => { const [y, m, d] = key.split('-').map(Number); return new Date(y, m - 1, d); };
+function spanTitle(from, to) {
+  const a = dayDate(from);
+  const last = addDays(dayDate(to), -1);
+  if (dayKey(last) === from) return a.toLocaleDateString('de-DE', { day: 'numeric', month: 'long' });
+  for (const range of ['week', 'month', 'year']) {
+    const p = periodOf(range, a);
+    if (dayKey(p.from) === from && dayKey(p.to) === to) return p.title;
+  }
+  const f = (d) => d.toLocaleDateString('de-DE', { day: 'numeric', month: 'short' });
+  return `${f(a)} bis ${f(last)}`;
+}
+function listItems() {
+  const l = state.list;
+  const kmOf = (s) => Number(s.details?.distance_km) || 0;
+  const out = state.sessions.filter((s) => s.user_id === state.user.id
+    && (s.ended_at || !l.sport) && (!l.sport || s.sport === l.sport)
+    && (l.all || (whenOf(s).day >= l.from && whenOf(s).day < l.to))
+    && (l.by !== 'time' || minutesOf(s)) && (l.by !== 'km' || kmOf(s)) && (l.by !== 'steps' || stepsOf(s)));
+  if (l.by === 'time') out.sort((a, b) => minutesOf(b) - minutesOf(a));
+  if (l.by === 'km') out.sort((a, b) => kmOf(b) - kmOf(a));
+  if (l.by === 'steps') out.sort((a, b) => stepsOf(b) - stepsOf(a));
+  return out;
+}
+function listView() {
+  const l = state.list;
+  const items = listItems();
+  const title = l.sport ? sportById(l.sport).label : l.by === 'time' ? 'Trainingszeit' : l.by === 'km' ? 'Distanz' : l.by === 'steps' ? 'Schritte' : 'Sessions';
+  let html = '';
+  let month = '';
+  for (const s of items) {
+    const at = new Date(s.started_at);
+    const m = at.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
+    if (!l.by && m !== month) { html += `${month ? '</section>' : ''}<h3 class="day-head">${m}</h3><section class="card list">`; month = m; }
+    const mins = minutesOf(s);
+    const km = Number(s.details?.distance_km) || 0;
+    const steps = stepsOf(s);
+    const value = !s.ended_at ? 'läuft' : l.by === 'steps' ? fmtSteps(steps) : l.by === 'km' || (km && !mins) ? fmtKm(km) : mins ? fmtDur(mins) : steps ? fmtSteps(steps) : '';
+    const day = at.toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'long', ...(l.by && l.all ? { year: 'numeric' } : {}) });
+    const tags = [s.details?.variant, ...(s.details?.workout || [])].filter(Boolean).join(' · ');
+    const open = l.id === s.id;
+    html += `<div class="srow"><button class="row" data-action="list-open" data-id="${s.id}" aria-expanded="${open}">
+        <span class="tname"><i>${sportById(s.sport).emoji}</i><span>${l.sport ? day : esc(sportById(s.sport).label)}<small>${l.sport ? esc(tags) : day}</small></span></span>
+        <b>${value}${ICON.down}</b></button>${open ? postCard(s) : ''}</div>`;
+  }
+  if (items.length) html = l.by ? `<section class="card list">${html}</section>` : `${html}</section>`;
+  return `<div class="list-head"><button class="icon-btn" data-action="list-back" aria-label="Zurück zur Statistik">${ICON.prev}</button>
+      <h1 class="page-title">${esc(title)}</h1><b>${items.length}</b></div>
+    <div class="seg seg2" role="tablist">
+      <button class="${l.all ? '' : 'on'}" data-action="list-all" data-all="">${esc(spanTitle(l.from, l.to))}</button>
+      <button class="${l.all ? 'on' : ''}" data-action="list-all" data-all="1">Alle</button>
+    </div>
+    ${html || '<div class="empty">Keine Sessions in diesem Zeitraum.</div>'}`;
 }
 
 // Wischen: die Nachbarseiten entstehen erst beim Ziehen und folgen dem Finger
@@ -929,7 +996,7 @@ function loadCache() {
 }
 function signedOut() {
   try { localStorage.removeItem(CACHE); } catch { /* egal */ }
-  Object.assign(state, { user: null, profiles: [], sessions: [], photoUrls: {}, photoUrlsAt: 0, tab: 'home', loadError: null, statsAnchor: null });
+  Object.assign(state, { user: null, profiles: [], sessions: [], photoUrls: {}, photoUrlsAt: 0, tab: 'home', loadError: null, statsAnchor: null, list: null });
   state.rev++;
   if ($sheet.classList.contains('open')) closeSheet();
   render();
@@ -975,7 +1042,8 @@ async function load() {
 // Foto-Links nur für die Sessions holen, die der Feed gerade zeigt
 async function loadPhotos() {
   if (Date.now() - state.photoUrlsAt > URL_TTL) { state.photoUrls = {}; state.photoUrlsAt = Date.now(); }
-  const shown = state.sessions.filter((s) => s.ended_at).slice(0, state.feedCount);
+  const open = state.list?.id;
+  const shown = state.sessions.filter((s) => s.ended_at).filter((s, i) => i < state.feedCount || s.id === open);
   const missing = [...new Set(shown.map((s) => s.photo_path).filter((p) => p && !state.photoUrls[p]))];
   if (!missing.length) return;
   const user = state.user;
@@ -983,7 +1051,7 @@ async function loadPhotos() {
   if (state.user !== user) return;
   Object.assign(state.photoUrls, urls);
   saveCache();
-  if (state.tab === 'feed') render();
+  if (state.tab === 'feed' || state.list) render();
 }
 
 async function run(fn, okMsg) {
@@ -1000,8 +1068,35 @@ async function run(fn, okMsg) {
 }
 
 // ---------- Ereignisse ----------
-async function onAction(el) {
+function openList(list) {
+  state.list = { ...list, y: document.getElementById('scroll').scrollTop };
+  render();
+  scrollTop();
+  loadPhotos().catch(() => {});
+}
+async function onAction(el, x) {
   const a = el.dataset.action;
+  if (a === 'bar') { // die Balken sind schmal, deshalb zählt der nächste in der Nähe des Fingers
+    let hit = null;
+    for (const b of el.querySelectorAll('.bar[data-at]')) {
+      const box = b.getBoundingClientRect();
+      const dist = Math.max(box.left - x, x - box.right, 0);
+      if (dist <= 14 && (!hit || dist < hit.dist)) hit = { dist, at: b.dataset.at };
+    }
+    if (!hit || swipe) return;
+    if (state.statsRange === 'year') { Object.assign(state, { statsRange: 'month', statsAnchor: dayDate(hit.at) }); render(); return; }
+    openList({ from: hit.at, to: dayKey(addDays(dayDate(hit.at), 1)) });
+    return;
+  }
+  if (a === 'list') {
+    if (swipe) return;
+    const { from, to, sport, by, id } = el.dataset;
+    openList({ from, to, sport, by, id });
+    return;
+  }
+  if (a === 'list-open') { state.list.id = state.list.id === el.dataset.id ? null : el.dataset.id; render(); await run(loadPhotos); return; }
+  if (a === 'list-all') { state.list.all = Boolean(el.dataset.all); state.list.id = null; render(); scrollTop(); return; }
+  if (a === 'list-back') { const { y } = state.list; state.list = null; render(); document.getElementById('scroll').scrollTop = y; return; }
   if (a === 'range') { state.statsRange = el.dataset.range; state.statsAnchor = null; render(); return; }
   if (a === 'shift') {
     const pager = document.getElementById('pager');
@@ -1013,7 +1108,7 @@ async function onAction(el) {
     settle(dir);
     return;
   }
-  if (a === 'tab') { state.tab = el.dataset.tab; render(); scrollTop(); return; }
+  if (a === 'tab') { state.list = null; state.tab = el.dataset.tab; render(); scrollTop(); return; }
   if (a === 'refresh') { el.classList.add('spin'); await refresh(); el.classList.remove('spin'); return; }
   if (a === 'logout') {
     await api.logout();
@@ -1107,7 +1202,7 @@ for (const root of [$app, $sheet]) {
     const el = e.target.closest('[data-action]');
     if (!el || ['INPUT', 'SELECT'].includes(el.tagName)) return;
     e.preventDefault();
-    onAction(el);
+    onAction(el, e.clientX);
   });
   root.addEventListener('submit', (e) => {
     e.preventDefault();
