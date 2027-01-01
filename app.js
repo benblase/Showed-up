@@ -1,10 +1,10 @@
-import { createSupabaseApi } from './api.js?v=31';
-import { createDemoApi } from './demo-api.js?v=31';
-import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName, sportTitle } from './sports.js?v=31';
-import { ICON, sportIcon } from './icons.js?v=31';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=31';
+import { createSupabaseApi } from './api.js?v=32';
+import { createDemoApi } from './demo-api.js?v=32';
+import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName, sportTitle } from './sports.js?v=32';
+import { ICON, sportIcon } from './icons.js?v=32';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=32';
 
-const VERSION = '1.13.0';
+const VERSION = '1.13.1';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -689,7 +689,7 @@ function sportRows(list, span) {
   const bySport = {};
   for (const s of list) { const x = (bySport[s.sport] ||= { keys: new Set(), mins: 0 }); x.keys.add(groupKey(s)); x.mins += minutesOf(s); }
   const ranked = Object.entries(bySport).sort((a, b) => b[1].keys.size - a[1].keys.size || b[1].mins - a[1].mins);
-  return ranked.map(([id, x]) => `<button class="sport-row" data-action="list" data-sport="${id}" ${span}>
+  return ranked.map(([id, x]) => `<button class="sport-row" data-action="list" data-sport="${esc(id)}" ${span}>
       <i class="sicon">${sportById(id).emoji}</i>
       <div class="sport-main"><div class="sport-line"><span>${esc(sportById(id).label)}</span><b>${x.keys.size}×</b></div>
         <div class="sport-bar"><div style="width:${(x.keys.size / ranked[0][1].keys.size) * 100}%"></div></div></div>
