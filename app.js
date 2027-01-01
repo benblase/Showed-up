@@ -3,6 +3,7 @@ import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v
 import { ICON, sportIcon } from './icons.js?v=40';
 import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=40';
 import { createPhotos } from './photos.js?v=40';
+import { createOnboarding, AGE_MIN, AGE_MAX } from './onboarding.js?v=40';
 
 const VERSION = '1.16.3';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
@@ -337,6 +338,12 @@ function render() {
   if (!api) { drawPlain(setupView()); return; }
   if (!state.ready) { drawPlain('<div class="center"><div class="logo-big">Showed Up</div></div>'); return; }
   if (!state.user) { drawPlain(loginView()); return; }
+  if (isNew()) {
+    const restore = onboarding.keep($app);
+    drawPlain(onboarding.html());
+    restore();
+    return;
+  }
   if (!stages.size) {
     drawn.delete($app);
     $app.innerHTML = '<nav class="tabbar" id="tabbar"></nav>';
@@ -357,10 +364,28 @@ function render() {
       ${tab('stats', 'Statistik', ICON.chart)}${tab('profile', 'Profil', avatar(uid, 'nav'))}`);
   tick();
 }
+// Frisch registriert: erst das Onboarding, dann die App. undefined (alter Zwischenspeicher) zählt nicht als neu
+const isNew = () => me()?.onboarded_at === null;
+const onboarding = createOnboarding({
+  esc, letter: (name) => letter(name), me, toast, rerender: () => render(),
+  people: () => state.people,
+  popular: () => api.popularSports(),
+  save: ({ age, goal, favorites }) => run(async () => {
+    await api.saveAge(state.user.id, age);
+    const patch = { weekly_goal: goal, onboarded_at: new Date().toISOString(), ...(favorites.length ? { favorites } : {}) };
+    await api.updateProfile(state.user.id, patch);
+    state.age = age;
+    state.profiles = state.profiles.map((p) => (p.id === state.user.id ? { ...p, ...patch } : p));
+    onboarding.forget();
+    goTab('home');
+    changed();
+    refresh(); // bereitet auch die anderen Tabs vor
+  }),
+});
 // Nach dem Start die anderen Tabs unsichtbar vorbereiten, damit schon das erste Antippen sofort wirkt
 function warmUp() {
   const next = ['feed', 'stats', 'home', 'profile'].find((t) => !stages.has(t));
-  if (!next || !state.user || !stages.size) return;
+  if (!next || !state.user || isNew() || !stages.size) return;
   if (document.visibilityState === 'visible' && !swipe && !back) paint(next, []);
   setTimeout(warmUp, 150);
 }
@@ -1233,7 +1258,7 @@ async function invite() {
 // Neue Anfrage: einmal als Hinweis zeigen, danach steht sie unter „Freunde“
 const ASKED = 'showedup-asked';
 function announceRequest() {
-  if ($sheet.classList.contains('open') || topPage()?.kind === 'friends' || state.busy || typing() || swipe || back) return;
+  if ($sheet.classList.contains('open') || topPage()?.kind === 'friends' || isNew() || state.busy || typing() || swipe || back) return;
   let seen = [];
   try { seen = JSON.parse(localStorage.getItem(ASKED)) || []; } catch { /* leer */ }
   const key = (p) => `${p.id} ${p.since}`;
@@ -1265,6 +1290,7 @@ function profileView() {
         <div class="stepper"><button type="button" data-action="goal" data-d="-1" aria-label="Weniger">−</button>
         <input name="weekly_goal" type="number" min="1" max="7" value="${Math.min(7, p.weekly_goal || 3)}" readonly>
         <button type="button" data-action="goal" data-d="1" aria-label="Mehr">+</button></div></label>
+      ${state.age === undefined ? '' : `<label>Alter, nur für dich sichtbar<input name="age" type="number" inputmode="numeric" min="${AGE_MIN}" max="${AGE_MAX}" value="${state.age ?? ''}"></label>`}
       <button class="btn primary block">Speichern</button>
     </form>
     ${api.demo ? '' : '<button class="btn ghost block" data-action="logout">Abmelden</button>'}
@@ -1794,7 +1820,8 @@ function signedOut() {
   clearTimeout(cacheTimer);
   try { localStorage.removeItem(CACHE); } catch { /* egal */ }
   photos.clear();
-  Object.assign(state, { user: null, profiles: [], people: [], signup: false, sessions: [], reactions: [], comments: [], avatars: {}, tab: 'home', feedCount: FEED_FIRST, loadError: null, statsAnchor: null, pages: [] });
+  onboarding.forget();
+  Object.assign(state, { user: null, age: undefined, profiles: [], people: [], signup: false, sessions: [], reactions: [], comments: [], avatars: {}, tab: 'home', feedCount: FEED_FIRST, loadError: null, statsAnchor: null, pages: [] });
   state.rev++;
   if ($sheet.classList.contains('open')) closeSheet();
   render();
@@ -1858,6 +1885,7 @@ async function load() {
   if (!typing()) render();
   drawComments();
   announceRequest();
+  loadAge().catch(() => {}); // das Feld fehlt dann bis zum nächsten Laden
   loadAvatars().catch(() => {}).then(() => { if (state.user === user) settleIn(); });
 }
 // Wenn alles steht: fehlende Bilder noch einmal versuchen, andere Tabs und die nächsten Fotos vorbereiten
@@ -1872,6 +1900,15 @@ function settleIn() {
   setTimeout(() => { if (state.user) photos.prune([...state.sessions.map((s) => s.photo_path), ...Object.values(state.avatars)].filter(Boolean)); }, 2000);
 }
 
+// Das eigene Alter liegt getrennt vom Profil, weil Freunde das Profil sehen
+async function loadAge() {
+  const user = state.user;
+  if (state.age !== undefined || isNew()) return;
+  const age = await api.getAge();
+  if (state.user !== user || state.age !== undefined) return;
+  state.age = age;
+  if (!typing()) render();
+}
 const typing = () => document.activeElement?.matches('[data-form=profile] input');
 async function loadAvatars() {
   const user = state.user;
@@ -1918,6 +1955,7 @@ function goTab(tab) {
 }
 async function onAction(el, x) {
   const a = el.dataset.action;
+  if (a.startsWith('onb-')) { if (!state.busy) onboarding.act(a, el.dataset); return; }
   if (a === 'list') {
     if (swipe) return;
     const { from, to, sport, by, id, all, mate, weekday } = el.dataset;
@@ -2115,11 +2153,14 @@ async function onSubmit(formEl) {
     });
     return;
   }
+  if (kind === 'onboarding') { await onboarding.submit(); return; }
   if (kind === 'profile') {
     await run(async () => {
       const patch = { display_name: f.get('display_name').trim(), weekly_goal: Number(f.get('weekly_goal')) };
       await api.updateProfile(state.user.id, patch);
       Object.assign(me(), patch);
+      const age = Number(f.get('age')) || null;
+      if (f.has('age') && age !== state.age) { await api.saveAge(state.user.id, age); state.age = age; }
       changed();
     }, 'Profil gespeichert.');
     return;
@@ -2160,6 +2201,7 @@ $sheet.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.name === 'title') { e.preventDefault(); e.target.blur(); } // Tastatur zu, nicht speichern
 });
 $app.addEventListener('input', (e) => {
+  if (e.target.closest('.onb')) { onboarding.input(e.target); return; }
   if (e.target.name !== 'people' || topPage()?.kind !== 'friends') return;
   topPage().q = e.target.value;
   render();

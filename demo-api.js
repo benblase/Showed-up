@@ -90,10 +90,15 @@ export function createDemoApi() {
     save();
   };
   const friends = () => [ME, ...db.people.filter((p) => p.relation === 'friend').map((p) => p.id)];
+  // ?demo=neu zeigt das Onboarding
+  db.profiles[0].onboarded_at = new URLSearchParams(location.search).get('demo') === 'neu' ? null : '2026-01-01T00:00:00Z';
   save();
 
   return {
     demo: true,
+    async getAge() { return db.age ?? null; },
+    async saveAge(id, age) { await wait(); db.age = age; save(); },
+    async popularSports() { return ['gym', 'run', 'padel', 'yoga', 'bike', 'swim']; },
     async getProfiles() { await wait(); return structuredClone(db.profiles.filter((p) => friends().includes(p.id))); },
     async listPeople() { return structuredClone(db.people); },
     async askFriend(id) { await wait(); relate(id, 'sent'); },
