@@ -94,6 +94,7 @@ export function createDemoApi() {
         .filter((s) => s.started_at >= sinceISO || !s.ended_at)
         .sort((a, b) => b.started_at.localeCompare(a.started_at)));
     },
+    async listActive() { return db.sessions.filter((s) => !s.ended_at).map(({ id }) => ({ id })); },
     async startSession(userId, sport) {
       if (db.sessions.some((s) => s.user_id === userId && !s.ended_at)) throw new Error('Es läuft bereits eine Session.');
       const s = { id: crypto.randomUUID(), user_id: userId, started_at: new Date().toISOString(), ended_at: null, sport, details: {}, note: null, photo_path: null };
