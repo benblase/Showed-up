@@ -19,6 +19,11 @@ export function createSupabaseApi(cfg) {
     return path;
   }
 
+  async function avatarFiles(id) {
+    const files = check(await sb.storage.from(BUCKET).list(id, { search: 'avatar-', sortBy: { column: 'name', order: 'desc' } }));
+    return files.map((f) => `${id}/${f.name}`);
+  }
+
   // Profil-ID der angemeldeten Person; auf dem Gerät gemerkt, damit die App auch im Funkloch startet
   const ME = 'showedup-me';
   async function myProfile() {
@@ -70,6 +75,26 @@ export function createSupabaseApi(cfg) {
     },
     async updateProfile(id, patch) {
       check(await sb.from('profiles').update(patch).eq('id', id));
+    },
+
+    // Profilbilder: Dateien avatar-<Zeit>.jpg im eigenen Fotoordner, die neueste gilt
+    async avatars(ids) {
+      const out = {};
+      await Promise.all(ids.map(async (id) => {
+        const [newest] = await avatarFiles(id);
+        if (newest) out[id] = newest;
+      }));
+      return out;
+    },
+    async setAvatar(id, blob) {
+      const old = await avatarFiles(id);
+      const path = blob && `${id}/avatar-${Date.now()}.jpg`;
+      if (path) check(await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' }));
+      if (old.length) {
+        const res = await sb.storage.from(BUCKET).remove(old);
+        if (!path) check(res); // beim Ersetzen stören alte Dateien nicht
+      }
+      return path;
     },
 
     async listSessions(sinceISO) {

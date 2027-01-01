@@ -1,8 +1,8 @@
 // Demo-Modus (?demo): gleiche Schnittstelle wie api.js, Daten nur lokal im Browser.
 // Zum Ausprobieren ohne Supabase. Fotos bleiben nur bis zum Neuladen erhalten.
-import { sportById } from './sports.js';
+import { SPORT_PATHS } from './icons.js';
 
-const KEY = 'showedup-demo-v6';
+const KEY = 'showedup-demo-v7';
 const ME = 'demo-ben';
 const PARTNER = 'demo-lena';
 
@@ -16,7 +16,7 @@ function seed() {
   let rnd = 7;
   const rand = () => ((rnd = (rnd * 9301 + 49297) % 233280) / 233280);
   for (let d = 1; d < 364; d++) {
-    for (const [uid, p] of [[ME, 0.62], [PARTNER, 0.48]]) {
+    for (const [uid, p] of [[ME, 0.88], [PARTNER, 0.84]]) {
       if (rand() > p) continue;
       const start = new Date(now);
       start.setDate(now.getDate() - d);
@@ -53,11 +53,10 @@ function placeholder(sport) {
   c.width = c.height = 240;
   const g = c.getContext('2d');
   const grd = g.createLinearGradient(0, 0, 240, 240);
-  grd.addColorStop(0, '#ECE8FD'); grd.addColorStop(1, '#CFC6FA');
+  grd.addColorStop(0, '#3A3A3C'); grd.addColorStop(1, '#1C1C1E');
   g.fillStyle = grd; g.fillRect(0, 0, 240, 240);
-  g.font = '110px system-ui, "Apple Color Emoji", "Noto Color Emoji", sans-serif';
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(sportById(sport).emoji, 120, 130);
+  g.translate(72, 72); g.scale(0.375, 0.375);
+  g.fillStyle = '#FFFFFF'; g.fill(new Path2D(SPORT_PATHS[sport] || SPORT_PATHS.open));
   return (placeholders[sport] = c.toDataURL('image/jpeg', 0.82));
 }
 
@@ -65,6 +64,7 @@ export function createDemoApi() {
   let db;
   try { db = JSON.parse(localStorage.getItem(KEY)) || seed(); } catch { db = seed(); }
   const photos = {};
+  const avatars = {};
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* egal */ } };
   const wait = () => new Promise((r) => setTimeout(r, 120));
   const storePhoto = (blob) => {
@@ -80,6 +80,8 @@ export function createDemoApi() {
     async getProfiles() { await wait(); return structuredClone(db.profiles); },
     async currentUser() { return ME; }, // Demo startet direkt als Ben
     async updateProfile(id, patch) { Object.assign(db.profiles.find((p) => p.id === id), patch); save(); },
+    async avatars() { return { ...avatars }; },
+    async setAvatar(id, blob) { if (blob) avatars[id] = storePhoto(blob); else delete avatars[id]; return avatars[id]; },
     async listSessions(sinceISO) {
       await wait();
       return structuredClone(db.sessions
