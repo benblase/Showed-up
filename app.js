@@ -4,7 +4,7 @@ import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName, sportTitle } from '.
 import { ICON, sportIcon } from './icons.js';
 import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js';
 
-const VERSION = '1.10.1';
+const VERSION = '1.11.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -421,6 +421,7 @@ function postCard(s) {
     <header>${avatars(s)}
       <div class="post-who"><b>${esc(joinNames(peopleOf(s)))}</b>${d.no_clock ? '' : `<time>${fmtTime(s.started_at)} Uhr</time>`}</div>
       ${s.user_id === uid ? `<button class="more-btn" data-action="post-menu" data-id="${s.id}" aria-label="Bearbeiten oder löschen">${ICON.more}</button>` : ''}</header>
+    ${d.title ? `<h4 class="post-title">${esc(d.title)}</h4>` : ''}
     <h4 class="post-sport"><i class="sicon">${sportById(s.sport).emoji}</i><span>${esc(sportName(s.sport))}</span></h4>
     ${url ? `<img class="post-photo" src="${esc(url)}" alt="Foto zur Session" loading="lazy" data-action="photo" data-url="${esc(url)}">` : s.photo_path ? '<div class="post-photo"></div>' : ''}
     ${body ? `<div class="post-body">${body}</div>` : ''}
@@ -794,7 +795,7 @@ function listView() {
     const steps = stepsOf(s);
     const value = !s.ended_at ? 'läuft' : l.by === 'steps' ? fmtSteps(steps) : l.by === 'km' || (km && !mins) ? fmtKm(km) : mins ? fmtDur(mins) : steps ? fmtSteps(steps) : '';
     const day = at.toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'long', ...(l.by && l.all ? { year: 'numeric' } : {}) });
-    const tags = [s.details?.variant, ...(s.details?.workout || [])].filter(Boolean).join(' · ');
+    const tags = [s.details?.title, s.details?.variant, ...(s.details?.workout || [])].filter(Boolean).join(' · ');
     const open = l.id === s.id;
     html += `<div class="srow"><button class="row" data-action="list-open" data-id="${s.id}" aria-expanded="${open}">
         <span class="tname"><i class="sicon">${sportById(s.sport).emoji}</i><span>${l.sport ? day : esc(sportById(s.sport).label)}<small>${l.sport ? esc(tags) : day}</small></span></span>
@@ -986,6 +987,7 @@ function sessionSheet(mode, id, day) {
     <div id="sport-pick"></div>
 
     <div id="form-rest">
+    <label>Titel<input name="title" maxlength="60" value="${mode === 'edit' ? esc(d.title) : ''}" autocomplete="off" enterkeyhint="done"></label>
     <div class="photo-block" id="photo-block">
       <div class="photo-empty" ${oldPhoto ? 'hidden' : ''}>
         <div class="photo-title">Foto</div>
@@ -1066,7 +1068,7 @@ function addWith() {
   renderWithChips();
 }
 
-// Auswahl für Training oder Art: feste Einträge, dazu eigene aus früheren Sessions dieser Sportart
+// Auswahl der Kategorie (workout: mehrere, variant: eine): feste Einträge, dazu eigene aus früheren Sessions dieser Sportart
 function optionsOf(group) {
   const out = [...(group === 'workout' ? WORKOUTS : sportById(form.sport).variants)];
   const own = state.sessions.filter((s) => s.user_id === state.user.id && s.sport === form.sport).flatMap((s) => s.details?.[group] || []);
@@ -1077,7 +1079,7 @@ function renderOptions(group) {
   const on = [form[group] || []].flat();
   document.getElementById(`${group}-chips`).innerHTML = optionsOf(group).map((v) =>
     `<button type="button" class="chip ${on.includes(v) ? 'on' : ''}" data-action="chip" data-group="${group}" data-value="${esc(v)}">${esc(v)}</button>`).join('')
-    + addChip(group, '+ Eigenes', group === 'workout' ? 'Eigenes Training hinzufügen' : 'Eigene Art hinzufügen');
+    + addChip(group, '+ Neu', 'Kategorie hinzufügen');
 }
 function addOwn(group) {
   const text = $sheet.querySelector(`input[name=${group}_new]`)?.value.trim().replace(/\s+/g, ' ');
@@ -1200,7 +1202,7 @@ function renderSportFields() {
     sp.fields.includes('steps') ? wheelRow('steps', 'Schritte') : '',
   ].join('');
   const groups = ['variant', 'workout'].filter((g) => sp.fields.includes(g));
-  box.innerHTML = groups.map((g) => `<div class="field-label">${g === 'workout' ? 'Training' : 'Art'}</div><div class="chips" id="${g}-chips"></div>`).join('');
+  box.innerHTML = groups.map((g) => `<div class="field-label">Kategorie</div><div class="chips" id="${g}-chips"></div>`).join('');
   groups.forEach(renderOptions);
   updateWheelLabels();
 }
@@ -1230,10 +1232,12 @@ async function saveSession(f) {
   if (form.dur < 1 && !form.noClock && !sp.noTime) return showFormError('Die Dauer muss mindestens eine Minute sein.');
   if (start - new Date() > 60000) return showFormError('Der Start darf nicht in der Zukunft liegen.');
 
-  const { workout, variant, distance_km, with: _with, no_clock, ...details } = form.mode === 'edit' ? form.session.details || {} : {}; // unbekannte Angaben behalten
+  const { workout, variant, distance_km, with: _with, no_clock, title: _title, ...details } = form.mode === 'edit' ? form.session.details || {} : {}; // unbekannte Angaben behalten
   if (form.noClock || sp.noTime) details.no_clock = true;
   if (sp.fields.includes('steps')) details.steps = form.steps;
   else if (form.session?.sport === 'steps' && form.sport !== 'walk') delete details.steps;
+  const title = f.get('title').trim();
+  if (title) details.title = title;
   if (sp.fields.includes('workout') && form.workout.length) details.workout = form.workout;
   if (sp.fields.includes('variant') && form.variant) details.variant = form.variant;
   if (form.with.length) details.with = form.with;
@@ -1606,6 +1610,7 @@ for (const root of [$app, $sheet]) {
 }
 $sheet.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && ADD[e.target.name]) { e.preventDefault(); ADD[e.target.name](); }
+  if (e.key === 'Enter' && e.target.name === 'title') { e.preventDefault(); e.target.blur(); } // Tastatur zu, nicht speichern
 });
 $app.addEventListener('change', (e) => {
   const file = e.target.dataset.action === 'pick-avatar' && e.target.files?.[0];
