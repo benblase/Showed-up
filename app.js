@@ -1,10 +1,10 @@
-import { createSupabaseApi } from './api.js?v=36';
-import { createDemoApi } from './demo-api.js?v=36';
-import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=36';
-import { ICON, sportIcon } from './icons.js?v=36';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=36';
+import { createSupabaseApi } from './api.js?v=37';
+import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=37';
+import { ICON, sportIcon } from './icons.js?v=37';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=37';
+import { createPhotos } from './photos.js?v=37';
 
-const VERSION = '1.15.0';
+const VERSION = '1.16.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -12,11 +12,19 @@ const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 const cfg = window.SHOWED_UP_CONFIG || {};
 const DEMO = cfg.demo === true || new URLSearchParams(location.search).has('demo');
 const configured = Boolean(cfg.url && cfg.anonKey && !cfg.url.startsWith('DEINE'));
-const api = DEMO ? createDemoApi() : configured ? createSupabaseApi(cfg) : null;
+const api = DEMO ? (await import(`./demo-api.js${new URL(import.meta.url).search}`)).createDemoApi() : configured ? createSupabaseApi(cfg) : null;
+// Zu den gesuchten Fotos gleich die Adressen der nächsten im Feed mitholen, das spart beim Scrollen Wartezeit
+const photos = createPhotos((paths) => {
+  const all = state.sessions.map((s) => s.photo_path).filter(Boolean);
+  const at = all.indexOf(paths[paths.length - 1]);
+  return api.photoUrls([...new Set([...paths, ...(at < 0 ? [] : all.slice(at + 1, at + 31))])]);
+});
+const FEED_FIRST = 10; // so viele Karten zeichnet der Feed zuerst, beim Scrollen kommen FEED_MORE dazu
+const FEED_MORE = 20;
 
 const state = {
-  ready: false, user: null, profiles: [], people: [], signup: false, sessions: [], reactions: [], comments: [], avatars: {}, photoUrls: {}, photoUrlsAt: 0, rev: 0,
-  tab: 'home', pages: [], busy: false, loadError: null, feedCount: 40,
+  ready: false, user: null, profiles: [], people: [], signup: false, sessions: [], reactions: [], comments: [], avatars: {}, rev: 0,
+  tab: 'home', pages: [], busy: false, loadError: null, feedCount: FEED_FIRST,
 };
 const $app = document.getElementById('app');
 const $sheet = document.getElementById('sheet');
@@ -32,7 +40,7 @@ const startOfWeek = (d) => { const x = startOfDay(d); return addDays(x, -((x.get
 const dayKey = (d) => { const x = new Date(d); return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`; };
 const fmtTime = (d) => { const x = new Date(d); return `${pad(x.getHours())}:${pad(x.getMinutes())}`; };
 const minutesBetween = (a, b) => Math.round((new Date(b) - new Date(a)) / 60000);
-const minutesOf = (s) => (s.ended_at ? Math.max(0, minutesBetween(s.started_at, s.ended_at)) : 0);
+const minutesOf = (s) => whenOf(s).mins;
 // Importierte Trainings haben keine Uhrzeit (details.no_clock) und meist keine Dauer.
 // Zeitwerte zeigen wir nur, wenn sie für die Mehrheit der Sessions bekannt sind.
 const timed = (list) => list.filter((s) => minutesOf(s) > 0);
@@ -46,7 +54,15 @@ const fmtClock = (sec) => `${Math.floor(sec / 3600)}:${pad(Math.floor(sec / 60) 
 const fmtKm = (n) => `${String(Math.round(n * 10) / 10).replace('.', ',')} km`;
 const fmtSteps = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, '.');
 const stepsOf = (s) => Number(s.details?.steps) || 0;
-const fmtLongDate = (d) => new Date(d).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+// Intl-Formate sind teuer im Aufbau, daher je Format nur einmal
+const dateFormats = new Map();
+function fmtDate(d, opts) {
+  const k = JSON.stringify(opts);
+  let f = dateFormats.get(k);
+  if (!f) dateFormats.set(k, f = new Intl.DateTimeFormat('de-DE', opts));
+  return f.format(d);
+}
+const fmtLongDate = (d) => fmtDate(new Date(d), { weekday: 'long', day: 'numeric', month: 'long' });
 const isoWeek = (d) => {
   const x = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
   x.setUTCDate(x.getUTCDate() + 4 - (x.getUTCDay() || 7));
@@ -56,7 +72,7 @@ function dayLabel(key) {
   if (key === dayKey(new Date())) return 'Heute';
   if (key === dayKey(addDays(new Date(), -1))) return 'Gestern';
   const [y, m, d] = key.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+  return fmtDate(new Date(y, m - 1, d), { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
 function toast(msg, isError = false) {
@@ -78,11 +94,14 @@ function errMsg(e) {
 }
 
 // ---------- Auswertungen ----------
-// Zeitpunkt und Kalendertag je Session nur einmal berechnen (die Statistik läuft oft über alle Sessions)
+// Zeitpunkt, Kalendertag und Dauer je Session nur einmal berechnen (die Statistik läuft oft über alle Sessions)
 const timeCache = new WeakMap();
 function whenOf(s) {
   let w = timeCache.get(s);
-  if (!w || w.iso !== s.started_at) { w = { iso: s.started_at, t: Date.parse(s.started_at), day: dayKey(s.started_at) }; timeCache.set(s, w); }
+  if (!w || w.iso !== s.started_at || w.end !== s.ended_at) {
+    w = { iso: s.started_at, end: s.ended_at, t: Date.parse(s.started_at), day: dayKey(s.started_at), mins: s.ended_at ? Math.max(0, minutesBetween(s.started_at, s.ended_at)) : 0 };
+    timeCache.set(s, w);
+  }
   return w;
 }
 const me = () => state.profiles.find((p) => p.id === state.user?.id);
@@ -110,20 +129,48 @@ function recentSports(userId) {
   }
   return out;
 }
-function daysShowed(userId, from, to) {
-  const set = new Set();
-  for (const s of state.sessions) {
-    if (s.user_id !== userId) continue;
+// Nachschlagewerke zu einer Liste, einmal gebaut. Neue Liste (jede Änderung erzeugt eine), neues Nachschlagewerk
+function indexed(build) {
+  const cache = new WeakMap();
+  return (list) => {
+    if (!cache.has(list)) cache.set(list, build(list));
+    return cache.get(list);
+  };
+}
+function groupedBy(list, keyOf) {
+  const m = new Map();
+  for (const x of list) { const k = keyOf(x); if (m.has(k)) m.get(k).push(x); else m.set(k, [x]); }
+  return m;
+}
+// Aktive Tage je Person, sortiert, mit erster und letzter Session des Tages
+const daySpans = indexed((sessions) => {
+  const byUser = new Map();
+  for (const s of sessions) {
     const { t, day } = whenOf(s);
-    if (t >= from && t < to) set.add(day);
+    if (!byUser.has(s.user_id)) byUser.set(s.user_id, new Map());
+    const days = byUser.get(s.user_id);
+    const d = days.get(day);
+    if (!d) days.set(day, { first: t, last: t });
+    else { d.first = Math.min(d.first, t); d.last = Math.max(d.last, t); }
   }
-  return set;
+  for (const [id, days] of byUser) byUser.set(id, [...days.values()].sort((a, b) => a.first - b.first));
+  return byUser;
+});
+// Anzahl aktiver Tage von from bis vor to
+function daysShowed(userId, from, to) {
+  const spans = daySpans(state.sessions).get(userId) || [];
+  let [lo, hi] = [0, spans.length];
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (spans[mid].last < from) lo = mid + 1; else hi = mid; }
+  let n = 0;
+  while (lo + n < spans.length && spans[lo + n].first < to) n++;
+  return { size: n };
 }
 // Trainings am selben Tag können als eine Session zählen: dann tragen sie denselben Schlüssel
 // (details.group). Jedes Training bleibt ein eigener Eintrag, damit die Zeit pro Sportart stimmt.
 const groupKey = (s) => s.details?.group || s.id;
 const countSessions = (list) => new Set(list.map(groupKey)).size;
-const groupOf = (s) => state.sessions.filter((x) => x.id !== s.id && x.user_id === s.user_id && groupKey(x) === groupKey(s));
+const byGroup = indexed((sessions) => groupedBy(sessions, (s) => `${s.user_id} ${groupKey(s)}`));
+const groupOf = (s) => (byGroup(state.sessions).get(`${s.user_id} ${groupKey(s)}`) || []).filter((x) => x.id !== s.id);
 // Andere Sessions desselben Tages, je Gruppe eine Liste ihrer Trainings, früheste zuerst
 function groupsOn(userId, day, exceptKey) {
   const m = new Map();
@@ -161,15 +208,89 @@ function roundOf(s) {
   return rounds.get(s.id);
 }
 // ---------- Ansichten ----------
-// Das Gerüst (Scrollbereich und untere Leiste) bleibt stehen, neu gezeichnet wird nur, was sich geändert hat.
+// Jeder Tab und jede Unterseite hat einen eigenen Scrollbereich (Bühne), der stehen bleibt. Neu gezeichnet wird nur,
+// was sich geändert hat, ein Wechsel blendet nur um. Die sichtbare Bühne trägt die ids scroll und view.
 const drawn = new WeakMap();
+const readyPhotos = (el) => groupedBy([...el.querySelectorAll('[data-photo]')].filter((x) => x.firstElementChild), (x) => x.dataset.photo);
+// Schon geladene Bilder ziehen in den neuen Inhalt um, sonst würden sie kurz aufblitzen
+function movePhotos(ready, el) {
+  if (ready.size) el.querySelectorAll('[data-photo]').forEach((x) => { const from = ready.get(x.dataset.photo)?.pop(); if (from) x.replaceChildren(...from.children); });
+}
 function draw(el, html) {
-  if (drawn.get(el) === html) return;
-  drawn.set(el, html);
+  if (drawn.get(el)?.html === html) return;
+  const ready = readyPhotos(el);
   el.innerHTML = html;
+  drawn.set(el, { html });
+  movePhotos(ready, el);
+  photos.fill(el);
+}
+// Eine Bühne abschnittsweise: gleiche Abschnitte bleiben stehen, nur geänderte werden ausgetauscht
+function drawStage(view, html) {
+  const old = drawn.get(view);
+  if (old?.html === html) return;
+  const fresh = document.createElement('template');
+  fresh.innerHTML = html;
+  const main = fresh.content.querySelector('main');
+  const parts = [...main.children];
+  const now = { html, parts: parts.map((x) => x.outerHTML) };
+  main.replaceChildren();
+  now.frame = fresh.innerHTML; // alles außer den Abschnitten
+  drawn.set(view, now);
+  const ready = readyPhotos(view);
+  if (old?.frame !== now.frame) {
+    main.append(...parts);
+    view.replaceChildren(fresh.content);
+  } else {
+    const box = view.querySelector('main');
+    const cur = [...box.children];
+    const [n, m] = [cur.length, parts.length];
+    let a = 0;
+    while (a < n && a < m && old.parts[a] === now.parts[a]) a++;
+    let z = 0;
+    while (z < n - a && z < m - a && old.parts[n - 1 - z] === now.parts[m - 1 - z]) z++;
+    const end = cur[n - z] || null;
+    const inPlace = n === m;
+    for (let i = a; i < m - z; i++) {
+      if (!inPlace) box.insertBefore(parts[i], end);
+      else if (old.parts[i] !== now.parts[i]) cur[i].replaceWith(parts[i]);
+    }
+    if (!inPlace) for (let i = a; i < n - z; i++) cur[i].remove();
+  }
+  movePhotos(ready, view);
+  photos.fill(view);
 }
 function drawPlain(html) {
-  if (document.getElementById('view') || drawn.get($app) !== html) { drawn.set($app, html); $app.innerHTML = html; }
+  if (!stages.size && drawn.get($app)?.html === html) return;
+  stages.clear();
+  drawn.set($app, { html });
+  $app.innerHTML = html;
+}
+const stages = new Map(); // 'feed' (Tab), 'feed/1' (Unterseite darüber) -> Scrollbereich
+const stageKey = (tab, pages) => (pages.length ? `${tab}/${pages.length}` : tab);
+const stage = () => stages.get(stageKey(state.tab, state.pages));
+function paint(tab, pages) {
+  const key = stageKey(tab, pages);
+  let el = stages.get(key);
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'scroll off';
+    el.innerHTML = '<div></div>';
+    document.getElementById('tabbar').before(el);
+    stages.set(key, el);
+  }
+  drawStage(el.firstElementChild, screen(pages, tab));
+  const feed = el.querySelector('.feed');
+  if (feed) drawFeed(feed);
+  return el;
+}
+function showStage(el) {
+  if (!el.classList.contains('off')) return;
+  for (const x of stages.values()) {
+    x.classList.toggle('off', x !== el);
+    x.id = x === el ? 'scroll' : '';
+    x.firstElementChild.id = x === el ? 'view' : '';
+  }
+  photos.wake(el);
 }
 // Inhalt über der unteren Leiste: der gewählte Tab oder die oberste Unterseite.
 // Eine Unterseite ist ein Eintrag { kind, … } in state.pages. PAGES[kind](page) liefert { title, count, html }.
@@ -181,7 +302,6 @@ function openPage(page) {
   state.pages.push({ ...page, y: document.getElementById('scroll').scrollTop });
   render();
   scrollTop();
-  loadPhotos().catch(() => {});
 }
 function closePage() {
   const page = state.pages.pop();
@@ -189,14 +309,14 @@ function closePage() {
   render();
   document.getElementById('scroll').scrollTop = page.y;
 }
-function screen(pages = state.pages) {
+function screen(pages, tab) {
   const page = pages[pages.length - 1];
   const views = { home: homeView, feed: feedView, stats: statsView, profile: profileView };
   const titles = { home: 'Showed Up', feed: 'Feed', stats: 'Statistik', profile: 'Profil' };
   drawing = pages;
   const sub = page && PAGES[page.kind](page);
   const error = state.loadError ? `<div class="card error-card">${esc(state.loadError)}</div>` : '';
-  const body = sub ? sub.html : views[state.tab]();
+  const body = sub ? sub.html : views[tab]();
   drawing = null;
   return `
     ${api.demo ? '<div class="demo-banner">Demo mit Beispieldaten, gespeichert nur auf diesem Gerät</div>' : ''}
@@ -206,30 +326,42 @@ function screen(pages = state.pages) {
       <b class="top-count">${sub.count ?? ''}</b>
     </header>` : `<header class="top">
       <button class="round-btn" data-action="manual" aria-label="Training nachtragen">${ICON.plus}</button>
-      <div class="top-title">${titles[state.tab]}</div>
-      ${state.tab === 'home' ? friendsButton() : `<button class="round-btn" data-action="refresh" aria-label="Aktualisieren">${ICON.refresh}</button>`}
+      <div class="top-title">${titles[tab]}</div>
+      ${tab === 'home' ? friendsButton() : `<button class="round-btn" data-action="refresh" aria-label="Aktualisieren">${ICON.refresh}</button>`}
     </header>`}
-    <main class="content ${sub ? 'sub' : `tab-${state.tab}`}">${error}${body}</main>`;
+    <main class="content ${sub ? 'sub' : `tab-${tab}`}">${error}${body}</main>`;
 }
 const scrollTop = () => { const el = document.getElementById('scroll'); if (el) el.scrollTop = 0; };
 function render() {
   if (!api) { drawPlain(setupView()); return; }
   if (!state.ready) { drawPlain('<div class="center"><div class="logo-big">Showed Up</div></div>'); return; }
   if (!state.user) { drawPlain(loginView()); return; }
-  if (!document.getElementById('view')) {
+  if (!stages.size) {
     drawn.delete($app);
-    $app.innerHTML = '<div class="scroll" id="scroll"><div id="view"></div></div><nav class="tabbar" id="tabbar"></nav>';
+    $app.innerHTML = '<nav class="tabbar" id="tabbar"></nav>';
   }
   const uid = state.user.id;
   const active = activeOf(uid);
   const tab = (id, label, icon) => `<button class="${state.tab === id ? 'on' : ''}" data-action="tab" data-tab="${id}" ${state.tab === id ? 'aria-current="page"' : ''}>${icon}<span>${label}</span></button>`;
-  draw(document.getElementById('view'), screen());
+  showStage(paint(state.tab, state.pages));
+  // Geschlossene Unterseiten wegräumen
+  for (const [key, el] of stages) {
+    const [of, depth] = key.split('/');
+    if (depth && (of !== state.tab || Number(depth) > state.pages.length)) { el.remove(); stages.delete(key); }
+  }
   draw(document.getElementById('tabbar'), `
       ${tab('home', 'Home', ICON.home)}${tab('feed', 'Feed', ICON.feed)}
       <button class="tab-start ${active ? 'live' : ''}" data-action="${active ? 'live' : 'start'}" aria-label="${active ? 'Laufende Session ansehen' : 'Check-in'}">
         <span class="rec"></span>${active ? timer(active) : '<span>Check-in</span>'}</button>
       ${tab('stats', 'Statistik', ICON.chart)}${tab('profile', 'Profil', avatar(uid, 'nav'))}`);
   tick();
+}
+// Nach dem Start die anderen Tabs unsichtbar vorbereiten, damit schon das erste Antippen sofort wirkt
+function warmUp() {
+  const next = ['feed', 'stats', 'home', 'profile'].find((t) => !stages.has(t));
+  if (!next || !state.user || !stages.size) return;
+  if (document.visibilityState === 'visible' && !swipe && !back) paint(next, []);
+  setTimeout(warmUp, 150);
 }
 
 function setupView() {
@@ -259,8 +391,8 @@ function loginView() {
 
 // Profilbild oder Anfangsbuchstabe
 function avatar(id, cls = '') {
-  const url = state.photoUrls[state.avatars[id]];
-  return `<span class="avatar ${cls}" style="--c:${colorOf(id)}">${url ? `<img src="${esc(url)}" alt="">` : esc(nameOf(id).slice(0, 1))}</span>`;
+  const path = state.avatars[id];
+  return `<span class="avatar ${cls}" style="--c:${colorOf(id)}"${path ? ` data-photo="${esc(path)}"></span>` : `>${esc(nameOf(id).slice(0, 1))}</span>`}`;
 }
 // Tippen auf Bild oder Name öffnet die Profilseite
 const personLink = (id, html) => `<button type="button" class="person-link" data-action="person" data-id="${id}" aria-label="Profil von ${esc(nameOf(id))}">${html}</button>`;
@@ -317,7 +449,7 @@ const dayClass = (d, date) => (d ? 'active' : date > new Date() ? 'future' : 'fr
 // Tippen auf einen Tag: Sessions ansehen, leeren Tag nachtragen
 function dayAttrs(date, d) {
   const k = dayKey(date);
-  const name = date.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+  const name = fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' });
   if (d) return `data-action="list" data-from="${k}" data-to="${dayKey(addDays(date, 1))}" aria-label="${name}, aktiv"`;
   return date > new Date() || who() !== state.user.id ? `disabled aria-label="${name}"` : `data-action="manual" data-day="${k}" aria-label="${name}, nachtragen"`;
 }
@@ -388,7 +520,7 @@ function monthsCard(uid) {
       const date = new Date(from.getFullYear(), from.getMonth(), i + 1);
       return `<i class="${dayClass(days[dayKey(date)], date)}"></i>`;
     }).join('');
-    const name = from.toLocaleDateString('de-DE', { month: 'long' });
+    const name = fmtDate(from, { month: 'long' });
     const n = count(from, end);
     return `<button class="mrow" data-action="stats-at" data-range="month" data-at="${dayKey(from)}" aria-label="${name}, ${n} aktive Tage"><span>${name}</span><b>${n}</b><div>${dots}</div></button>`;
   }).join('');
@@ -405,10 +537,7 @@ const photoSessions = (uid) => state.sessions.filter((s) => s.ended_at && s.phot
 function photosCard(uid) {
   const list = photoSessions(uid);
   if (!list.length) return '';
-  return `${uid ? '<h3 class="section">Neueste Bilder</h3>' : sectionHead('Neu im Feed', 'data-action="tab" data-tab="feed"')}<div class="photos">${list.map((s) => {
-    const url = state.photoUrls[s.photo_path];
-    return `<button class="photo-card" data-action="feed-at" data-id="${s.id}" aria-label="${esc(joinNames(peopleOf(s)))}, ${esc(sportName(s.sport))}">${url ? `<img src="${esc(url)}" alt="" loading="lazy">` : ''}<span>${avatars(s, 'sm')}${esc(sportName(s.sport))}</span></button>`;
-  }).join('')}</div>`;
+  return `${uid ? '<h3 class="section">Neueste Bilder</h3>' : sectionHead('Neu im Feed', 'data-action="tab" data-tab="feed"')}<div class="photos">${list.map((s) => `<button class="photo-card" data-action="feed-at" data-id="${s.id}" aria-label="${esc(joinNames(peopleOf(s)))}, ${esc(sportName(s.sport))}"><i data-photo="${esc(s.photo_path)}"></i><span>${avatars(s, 'sm')}${esc(sportName(s.sport))}</span></button>`).join('')}</div>`;
 }
 function recentCard(uid) {
   const mine = state.sessions.filter((s) => s.user_id === uid && s.ended_at);
@@ -441,26 +570,86 @@ function crewCard(ws) {
   return `<h3 class="section">Deine Crew</h3>${sorted.filter((p) => activeOf(p.id)).map(liveBanner).join('')}${resting ? `<section class="card list crew">${resting}</section>` : ''}`;
 }
 
-// Feed: Fotos von allen, neueste zuerst
-function feedView() {
-  const uid = state.user.id;
-  const ended = state.sessions.filter((s) => s.ended_at);
-  const done = ended.slice(0, state.feedCount);
-  let html = livePills();
-  if (!done.length) return `${html}<div class="empty">Noch keine Sessions.</div>`;
-  let lastDay = '';
-  for (const s of done) {
+// Feed: Fotos von allen, neueste zuerst. Die Karten setzt drawFeed einzeln ein
+const feedView = () => '<div class="feed"></div>';
+const endedSessions = indexed((sessions) => sessions.filter((s) => s.ended_at));
+function feedItems(from = 0) {
+  const ended = endedSessions(state.sessions);
+  const items = [];
+  const live = from ? '' : livePills();
+  if (live) items.push(['live', `<div>${live}</div>`]);
+  if (!ended.length) items.push(['empty', '<div class="empty">Noch keine Sessions.</div>']);
+  let lastDay = from ? whenOf(ended[from - 1]).day : '';
+  for (const s of ended.slice(from, state.feedCount)) {
     const k = whenOf(s).day;
-    if (k !== lastDay) { html += `<h3 class="day-head">${dayLabel(k)}</h3>`; lastDay = k; }
-    html += postCard(s);
+    if (k !== lastDay) { items.push([k, `<h3 class="day-head">${dayLabel(k)}</h3>`]); lastDay = k; }
+    items.push([s.id, postCard(s)]);
   }
-  if (ended.length > done.length) html += '<button class="btn ghost block" data-action="feed-more">Ältere anzeigen</button>';
-  return html;
+  if (ended.length > state.feedCount) items.push(['more', '<button class="btn ghost block" data-action="feed-more">Ältere anzeigen</button>']);
+  return items;
+}
+// Nur neue und geänderte Karten anfassen, alle anderen bleiben samt Foto stehen
+const feedCards = new WeakMap(); // Feed -> Map(Schlüssel -> { html, el })
+function drawFeed(box) {
+  const old = feedCards.get(box) || new Map();
+  const cards = new Map();
+  let at = box.firstElementChild;
+  const fresh = document.createElement('template');
+  for (const [key, html] of feedItems()) {
+    let card = old.get(key);
+    if (!card) {
+      fresh.innerHTML = html;
+      card = { html, el: fresh.content.firstElementChild };
+    } else if (card.html !== html) {
+      fresh.innerHTML = html;
+      const el = fresh.content.firstElementChild;
+      const [from, to] = [card.el, el].map((x) => x.querySelector('.post-photo'));
+      if (from && to && from.dataset.photo === to.dataset.photo) to.replaceChildren(...from.children);
+      if (at === card.el) at = el;
+      card.el.replaceWith(el);
+      card = { html, el };
+    }
+    if (card.el === at) at = at.nextElementSibling;
+    else box.insertBefore(card.el, at);
+    cards.set(key, card);
+  }
+  for (const [key, { el }] of old) if (!cards.has(key)) el.remove();
+  feedCards.set(box, cards);
+  photos.fill(box);
+  const more = cards.get('more');
+  if (more) watchMore(more.el);
+}
+// Ältere Karten kommen von selbst dazu, bevor das Ende in Sicht ist
+let moreWatcher = null;
+function watchMore(button) {
+  const root = button.closest('.scroll');
+  if (moreWatcher?.root !== root) {
+    moreWatcher?.disconnect();
+    moreWatcher = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) feedMore(); }, { root, rootMargin: '3000px 0px' });
+  }
+  moreWatcher.unobserve(button); // neu ansetzen, damit es sich auch meldet, wenn der Knopf noch in der Nähe ist
+  moreWatcher.observe(button);
+}
+function feedMore() {
+  const box = stage()?.querySelector('.feed');
+  const cards = box && feedCards.get(box);
+  const more = cards?.get('more');
+  if (!more) return;
+  const from = state.feedCount;
+  state.feedCount += FEED_MORE;
+  const fresh = document.createElement('template');
+  const items = feedItems(from).filter(([key]) => key !== 'more');
+  fresh.innerHTML = items.map(([, html]) => html).join('');
+  photos.fill(fresh.content, box);
+  const els = [...fresh.content.children];
+  more.el.before(fresh.content);
+  cards.delete('more');
+  items.forEach(([key, html], i) => cards.set(key, { html, el: els[i] }));
+  if (endedSessions(state.sessions).length > state.feedCount) { cards.set('more', more); watchMore(more.el); } else more.el.remove();
 }
 // Karte einer Session, im Feed und in den Listen der Statistik
 function postCard(s) {
   const uid = state.user.id;
-  const url = s.photo_path && state.photoUrls[s.photo_path];
   const d = s.details || {};
   const sp = sportById(s.sport);
   const mins = minutesOf(s);
@@ -485,7 +674,7 @@ function postCard(s) {
       ${s.user_id === uid ? `<button class="more-btn" data-action="post-menu" data-id="${s.id}" aria-label="Bearbeiten oder löschen">${ICON.more}</button>` : ''}</header>
     ${d.title ? `<h4 class="post-title">${esc(d.title)}</h4>` : ''}
     <h4 class="post-sport"><i class="sicon">${sportIcon(s.sport)}</i><span>${esc(sportName(s.sport))}</span></h4>
-    ${url ? `<img class="post-photo" src="${esc(url)}" alt="Foto zur Session" loading="lazy" data-action="photo" data-url="${esc(url)}">` : s.photo_path ? '<div class="post-photo"></div>' : ''}
+    ${s.photo_path ? `<div class="post-photo" data-photo="${esc(s.photo_path)}" data-lazy data-alt="Foto zur Session" data-action="photo"></div>` : ''}
     ${body ? `<div class="post-body">${body}</div>` : ''}
     ${socialBar(s)}
   </article>`;
@@ -493,11 +682,12 @@ function postCard(s) {
 
 // ---------- Reaktionen und Kommentare ----------
 const EMOJIS = ['💪', '🔥', '👏', '❤️', '😂', '😍', '🥵', '🤯', '🏆', '🎉', '👀'];
-const commentsOf = (id) => state.comments.filter((c) => c.session_id === id);
+const bySession = indexed((rows) => groupedBy(rows, (x) => x.session_id));
+const commentsOf = (id) => bySession(state.comments).get(id) || [];
 const isReaction = (r, x) => r.session_id === x.session_id && r.user_id === x.user_id && r.emoji === x.emoji;
 function socialBar(s) {
   const byEmoji = new Map();
-  for (const r of state.reactions) if (r.session_id === s.id) byEmoji.set(r.emoji, [...(byEmoji.get(r.emoji) || []), r.user_id]);
+  for (const r of bySession(state.reactions).get(s.id) || []) byEmoji.set(r.emoji, [...(byEmoji.get(r.emoji) || []), r.user_id]);
   const chips = [...byEmoji].map(([emoji, ids]) => {
     const mine = ids.includes(state.user.id);
     return `<button class="react ${mine ? 'on' : ''}" data-action="react" data-id="${s.id}" data-emoji="${esc(emoji)}" aria-pressed="${mine}" aria-label="${esc(emoji)} von ${esc(joinNames(ids.map(nameOf)))}">${esc(emoji)}${ids.length > 1 ? `<b>${ids.length}</b>` : ''}</button>`;
@@ -516,9 +706,13 @@ function socialChanged(id) {
   state.rev++;
   saveCache();
   const s = state.sessions.find((x) => x.id === id);
-  if (s) document.querySelectorAll(`[data-social="${id}"]`).forEach((el) => { el.outerHTML = socialBar(s); });
-  const view = document.getElementById('view');
-  if (view) drawn.delete(view); // der gemerkte Stand passt nicht mehr
+  if (!s) return;
+  document.querySelectorAll(`[data-social="${id}"]`).forEach((el) => {
+    const feed = el.closest('.feed');
+    if (feed) feedCards.get(feed).get(id).html = postCard(s);
+    else drawn.delete(el.closest('.scroll').firstElementChild); // der gemerkte Stand passt nicht mehr
+    el.outerHTML = socialBar(s);
+  });
 }
 // Sofort anzeigen und der Reihe nach speichern, auch bei schnellem Tippen
 let reactQueue = Promise.resolve();
@@ -526,8 +720,7 @@ function toggleReaction(id, emoji) {
   const row = { session_id: id, user_id: state.user.id, emoji };
   const on = !state.reactions.some((r) => isReaction(r, row));
   const show = (v) => {
-    state.reactions = state.reactions.filter((r) => !isReaction(r, row));
-    if (v) state.reactions.push(row);
+    state.reactions = [...state.reactions.filter((r) => !isReaction(r, row)), ...(v ? [row] : [])];
     socialChanged(id);
   };
   show(on);
@@ -559,7 +752,7 @@ function commentList(id) {
   const today = dayKey(new Date());
   return list.map((c) => {
     const day = dayKey(c.created_at);
-    const when = day === today ? `${fmtTime(c.created_at)} Uhr` : new Date(c.created_at).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' });
+    const when = day === today ? `${fmtTime(c.created_at)} Uhr` : fmtDate(new Date(c.created_at), { day: 'numeric', month: 'short' });
     return `<div class="comment" style="--c:${colorOf(c.user_id)}">${personLink(c.user_id, avatar(c.user_id))}<div><header><b>${personLink(c.user_id, esc(nameOf(c.user_id)))}</b><time>${when}</time>${c.user_id === state.user.id ? `<button type="button" data-action="comment-delete" data-id="${c.id}">Löschen</button>` : ''}</header><p>${esc(c.body)}</p></div></div>`;
   }).join('') || '<div class="empty">Noch keine Kommentare.</div>';
 }
@@ -582,6 +775,7 @@ function drawComments(toEnd) {
   const el = document.getElementById('comment-list');
   if (!el) return;
   el.innerHTML = commentList(el.dataset.id);
+  photos.fill(el);
   if (toEnd) el.scrollTop = el.scrollHeight;
 }
 // Das Kommentarfeld bleibt über der iPhone-Tastatur
@@ -605,7 +799,7 @@ function periodOf(range, anchor) {
   }
   if (range === 'month') {
     const m = anchor.getMonth();
-    return { from: new Date(y, m, 1), to: new Date(y, m + 1, 1), prevFrom: new Date(y, m - 1, 1), title: anchor.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' }), prevName: 'Vormonat' };
+    return { from: new Date(y, m, 1), to: new Date(y, m + 1, 1), prevFrom: new Date(y, m - 1, 1), title: fmtDate(anchor, { month: 'long', year: 'numeric' }), prevName: 'Vormonat' };
   }
   return { from: new Date(y, 0, 1), to: new Date(y + 1, 0, 1), prevFrom: new Date(y - 1, 0, 1), title: String(y), prevName: 'Vorjahr' };
 }
@@ -663,7 +857,7 @@ function statsPage(range, anchor) {
     chart = barChart(nums(12).map((_, m) => {
       const at = new Date(y, m, 1);
       const v = daysShowed(uid, at, new Date(y, m + 1, 1)).size;
-      return { v, text: v || '', label: 'JFMAMJJASOND'[m], attrs: v ? `data-action="stats-at" data-range="month" data-at="${dayKey(at)}" aria-label="${at.toLocaleDateString('de-DE', { month: 'long' })}, ${v} aktive Tage"` : 'disabled' };
+      return { v, text: v || '', label: 'JFMAMJJASOND'[m], attrs: v ? `data-action="stats-at" data-range="month" data-at="${dayKey(at)}" aria-label="${fmtDate(at, { month: 'long' })}, ${v} aktive Tage"` : 'disabled' };
     }), 31) + `<div class="yr-grid">${nums(12).map((_, m) => `<div class="yr-row"><span>${'JFMAMJJASOND'[m]}</span><div class="dots">${nums(new Date(y, m + 1, 0).getDate()).map((__, d) => {
       const date = new Date(y, m, d + 1);
       return `<i class="${dayClass(dayMap[dayKey(date)], date)}"></i>`;
@@ -724,6 +918,10 @@ function weeksCard(uid) {
   return `<h3 class="section">Letzte 12 Wochen</h3><section class="card weeks"><div class="chart-label">Aktive Tage pro Kalenderwoche</div>${barChart(items, 7)}</section>`;
 }
 
+const dayRecords = indexed((byDay) => {
+  const days = Object.keys(byDay);
+  return { run: longestRun(days), weeks: perfectWeeks(days), top: milestones(days).reduce((a, m) => (m.n >= (a?.n || 0) ? m : a), null) };
+});
 function statsView() {
   const uid = who();
   const now = new Date();
@@ -737,13 +935,10 @@ function statsView() {
     const v = daysShowed(uid, w, addDays(w, 7)).size;
     if (v > best.v) best = { v, w };
   }
-  const when = (d) => new Date(d).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' });
+  const when = (d) => fmtDate(new Date(d), { day: 'numeric', month: 'long', year: 'numeric' });
   const rec = (label, sub, value, attrs) => `<button class="row" data-action="list" ${attrs}><span>${label}<small>${sub}</small></span><b>${value}${ICON.next}</b></button>`;
   const one = (x) => `data-from="${whenOf(x).day}" data-to="${dayKey(addDays(x.started_at, 1))}" data-id="${x.id}"`;
-  const days = Object.keys(daysOf(uid));
-  const run = longestRun(days);
-  const weeks = perfectWeeks(days);
-  const top = milestones(days).reduce((a, m) => (m.n >= (a?.n || 0) ? m : a), null);
+  const { run, weeks, top } = dayRecords(daysOf(uid));
   const open = (label, sub, value, kind) => `<button class="row" data-action="records" data-kind="${kind}"><span>${label}<small>${sub}</small></span><b>${value}${ICON.next}</b></button>`;
   const records = [
     longest && rec('Längste Session', `${sportById(longest.sport).label}, ${when(longest.started_at)}`, fmtDur(minutesOf(longest)), one(longest)),
@@ -770,7 +965,7 @@ function statsView() {
 function recordsSheet(kind) {
   recap = null;
   const days = Object.keys(daysOf(who()));
-  const date = (key) => dayDate(key).toLocaleDateString('de-DE', { day: 'numeric', month: 'long' });
+  const date = (key) => fmtDate(dayDate(key), { day: 'numeric', month: 'long' });
   const items = kind === 'weeks'
     ? perfectWeeks(days).map((w) => ({ year: weekYear(w), label: `KW ${isoWeek(dayDate(w))}`, value: `${date(w)} bis ${date(plusDays(w, 6))}`, attrs: `data-action="stats-at" data-range="week" data-at="${w}"` }))
     : milestones(days).map((m) => ({ year: Number(m.day.slice(0, 4)), label: `${m.n}. aktiver Tag`, value: date(m.day), attrs: `data-action="list" data-from="${m.day}" data-to="${plusDays(m.day, 1)}"` }));
@@ -822,12 +1017,12 @@ const dayDate = (key) => { const [y, m, d] = key.split('-').map(Number); return 
 function spanTitle(from, to) {
   const a = dayDate(from);
   const last = addDays(dayDate(to), -1);
-  if (dayKey(last) === from) return a.toLocaleDateString('de-DE', { day: 'numeric', month: 'long' });
+  if (dayKey(last) === from) return fmtDate(a, { day: 'numeric', month: 'long' });
   for (const range of ['week', 'month', 'year']) {
     const p = periodOf(range, a);
     if (dayKey(p.from) === from && dayKey(p.to) === to) return p.title;
   }
-  const f = (d) => d.toLocaleDateString('de-DE', { day: 'numeric', month: 'short' });
+  const f = (d) => fmtDate(d, { day: 'numeric', month: 'short' });
   return `${f(a)} bis ${f(last)}`;
 }
 function listItems(l) {
@@ -844,18 +1039,18 @@ function listItems(l) {
 }
 function listView(l) {
   const items = listItems(l);
-  const title = l.mate ? `Mit ${l.mate}` : l.weekday ? dayDate(`2026-01-0${5 + Number(l.weekday)}`).toLocaleDateString('de-DE', { weekday: 'long' }) : l.sport ? sportById(l.sport).label : l.by === 'time' ? 'Trainingszeit' : l.by === 'km' ? 'Distanz' : l.by === 'steps' ? 'Schritte' : 'Sessions';
+  const title = l.mate ? `Mit ${l.mate}` : l.weekday ? fmtDate(dayDate(`2026-01-0${5 + Number(l.weekday)}`), { weekday: 'long' }) : l.sport ? sportById(l.sport).label : l.by === 'time' ? 'Trainingszeit' : l.by === 'km' ? 'Distanz' : l.by === 'steps' ? 'Schritte' : 'Sessions';
   let html = '';
   let month = '';
   for (const s of items) {
     const at = new Date(s.started_at);
-    const m = at.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
+    const m = fmtDate(at, { month: 'long', year: 'numeric' });
     if (!l.by && m !== month) { html += `${month ? '</section>' : ''}<h3 class="day-head">${m}</h3><section class="card list">`; month = m; }
     const mins = minutesOf(s);
     const km = Number(s.details?.distance_km) || 0;
     const steps = stepsOf(s);
     const value = !s.ended_at ? 'läuft' : l.by === 'steps' ? fmtSteps(steps) : l.by === 'km' || (km && !mins) ? fmtKm(km) : mins ? fmtDur(mins) : steps ? fmtSteps(steps) : '';
-    const day = at.toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'long', ...(l.by && l.all ? { year: 'numeric' } : {}) });
+    const day = fmtDate(at, { weekday: 'short', day: 'numeric', month: 'long', ...(l.by && l.all ? { year: 'numeric' } : {}) });
     const tags = [s.details?.title, ...catTags(s)].filter(Boolean).join(' · ');
     const open = l.id === s.id;
     html += `<div class="srow"><button class="row" data-action="list-open" data-id="${s.id}" aria-expanded="${open}">
@@ -942,12 +1137,12 @@ function backMove(e) {
     if (dx < -8 || (dy > 10 && dy > Math.abs(dx))) { back = null; return; }
     if (dx < 8) return;
     back.on = true;
-    back.under = document.createElement('div');
-    back.under.className = 'scroll under';
+    back.under = paint(state.tab, state.pages.slice(0, -1));
+    back.under.classList.add('under');
     back.under.inert = true;
-    back.under.innerHTML = screen(state.pages.slice(0, -1)).replace(/ id="[^"]*"/g, '');
+    back.under.classList.remove('off');
+    photos.wake(back.under);
     tick();
-    back.el.before(back.under);
     back.under.scrollTop = topPage().y;
     back.el.classList.add('dragging');
     try { back.el.setPointerCapture(e.pointerId); } catch { /* Finger schon weg */ }
@@ -966,10 +1161,11 @@ function backEnd(e) {
   el.style.transform = `translateX(${go ? 100 : 0}%)`;
   setTimeout(() => {
     back = null;
+    under.classList.replace('under', 'off');
+    under.inert = false;
     if (go && el.isConnected) closePage();
     el.classList.remove('dragging');
     el.style.transition = el.style.transform = '';
-    under.remove();
   }, 230);
 }
 $app.addEventListener('pointerdown', backStart);
@@ -1064,6 +1260,7 @@ function profileView() {
 function openSheet(html, cls = '') {
   $sheet.innerHTML = `<div class="backdrop" data-action="close-sheet"></div><div class="sheet-body ${cls}">${html}</div>`;
   $sheet.classList.add('open');
+  photos.fill($sheet);
 }
 function closeSheet() {
   $sheet.classList.remove('open');
@@ -1162,7 +1359,7 @@ function sessionSheet(mode, id, day) {
     steps: Math.max(MIN_STEPS, stepsOf({ details: d })),
   };
   for (const n of form.with) if (!form.companions.includes(n)) form.companions.push(n);
-  const oldPhoto = mode === 'edit' && src.photo_path && state.photoUrls[src.photo_path];
+  const oldPhoto = mode === 'edit' && src.photo_path;
 
   openSheet(`<form data-form="session" novalidate>
     <div class="sheet-bar">
@@ -1184,7 +1381,7 @@ function sessionSheet(mode, id, day) {
         </div>
       </div>
       <div class="photo-filled" ${oldPhoto ? '' : 'hidden'}>
-        <img class="photo-preview" alt="Ausgewähltes Foto" ${oldPhoto ? `src="${esc(oldPhoto)}"` : ''}>
+        <img class="photo-preview" alt="Ausgewähltes Foto">
         <label class="photo-change">Anderes Foto<input type="file" accept="image/*" data-action="pick-photo" hidden></label>
       </div>
     </div>
@@ -1204,6 +1401,10 @@ function sessionSheet(mode, id, day) {
     </div>
   </form>`, 'tall');
 
+  if (oldPhoto) {
+    const preview = $sheet.querySelector('.photo-preview');
+    Promise.resolve(photos.get(oldPhoto)).then((url) => { if (url && !preview.src) preview.src = url; });
+  }
   renderSportPick(!sport);
   if (sport) renderSportFields();
   renderWithChips();
@@ -1357,7 +1558,7 @@ function dayShort(d) {
   const k = dayKey(d);
   if (k === dayKey(new Date())) return 'Heute';
   if (k === dayKey(addDays(new Date(), -1))) return 'Gestern';
-  return d.toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short' });
+  return fmtDate(d, { weekday: 'short', day: 'numeric', month: 'short' });
 }
 const nums = (n, f = (i) => String(i)) => Array.from({ length: n }, (_, i) => f(i));
 const WHEELS = {
@@ -1520,11 +1721,12 @@ async function saveSession(f) {
   }
   btn.textContent = 'Speichert …';
   await run(async () => {
-    const photo = form.photo ? await compressPhoto(form.photo) : null; // Foto ist freiwillig
+    const photo = form.photo ? await form.packed : null; // Foto ist freiwillig, verkleinert wird es schon beim Auswählen
     if (form.photo && !photo) throw new Error('Das Foto konnte nicht verarbeitet werden. Bitte ein anderes wählen.');
     const payload = { startedAt: start.toISOString(), endedAt: end.toISOString(), sport: form.sport, details, note: f.get('note').trim(), photo };
     const row = form.mode === 'manual' ? await api.addSession(state.user.id, payload) : await api.updateSession(form.session, payload);
     const msg = { finish: 'Session gespeichert.', manual: 'Training nachgetragen.', edit: 'Änderungen gespeichert.' }[form.mode];
+    if (photo) photos.put(row.photo_path, photo);
     closeSheet();
     putSession(row);
     toast(msg);
@@ -1554,29 +1756,36 @@ async function compressPhoto(file, max = 1280, quality = 0.78, square = false) {
 // ---------- Daten ----------
 // Letzter Stand auf dem Gerät: die App zeigt ihn sofort und holt Neues im Hintergrund
 const CACHE = 'showedup-cache-v1';
-const URL_TTL = 23 * 3600e3; // Foto-Links gelten 24 Stunden
-function saveCache() {
+let cacheTimer = null;
+function writeCache() {
+  clearTimeout(cacheTimer);
+  cacheTimer = null;
   if (api.demo || !state.user) return;
-  const { profiles, people, sessions, reactions, comments, avatars, photoUrls, photoUrlsAt } = state;
-  try { localStorage.setItem(CACHE, JSON.stringify({ user: state.user.id, profiles, people, sessions, reactions, comments, avatars, photoUrls, photoUrlsAt })); } catch { /* Speicher voll: dann ohne */ }
+  const { profiles, people, sessions, reactions, comments, avatars } = state;
+  try { localStorage.setItem(CACHE, JSON.stringify({ user: state.user.id, profiles, people, sessions, reactions, comments, avatars })); } catch { /* Speicher voll: dann ohne */ }
 }
+// Gesammelt schreiben, damit es kein Antippen ausbremst
+function saveCache() { clearTimeout(cacheTimer); cacheTimer = setTimeout(writeCache, 500); }
+window.addEventListener('pagehide', () => { if (cacheTimer) writeCache(); });
 function loadCache() {
   try {
     const c = JSON.parse(localStorage.getItem(CACHE));
     if (!c || c.user !== state.user.id || !c.profiles.length) return false;
-    Object.assign(state, { profiles: c.profiles, people: c.people || [], sessions: c.sessions, reactions: c.reactions || [], comments: c.comments || [], avatars: c.avatars || {}, photoUrls: c.photoUrls || {}, photoUrlsAt: c.photoUrlsAt || 0 });
+    Object.assign(state, { profiles: c.profiles, people: c.people || [], sessions: c.sessions, reactions: c.reactions || [], comments: c.comments || [], avatars: c.avatars || {} });
     return true;
   } catch { return false; }
 }
 function signedOut() {
+  clearTimeout(cacheTimer);
   try { localStorage.removeItem(CACHE); } catch { /* egal */ }
-  Object.assign(state, { user: null, profiles: [], people: [], signup: false, sessions: [], reactions: [], comments: [], avatars: {}, photoUrls: {}, photoUrlsAt: 0, tab: 'home', loadError: null, statsAnchor: null, pages: [] });
+  photos.clear();
+  Object.assign(state, { user: null, profiles: [], people: [], signup: false, sessions: [], reactions: [], comments: [], avatars: {}, tab: 'home', feedCount: FEED_FIRST, loadError: null, statsAnchor: null, pages: [] });
   state.rev++;
   if ($sheet.classList.contains('open')) closeSheet();
   render();
 }
 // Eigene Änderung sofort übernehmen, ohne alles neu zu laden
-function changed() { state.rev++; saveCache(); render(); loadPhotos().catch(() => {}); }
+function changed() { state.rev++; saveCache(); render(); }
 function putSession(row) {
   state.sessions = [row, ...state.sessions.filter((s) => s.id !== row.id)].sort((a, b) => whenOf(b).t - whenOf(a).t);
   changed();
@@ -1589,6 +1798,12 @@ function dropSession(id) {
 // Reaktionen und Kommentare sind Beiwerk: klappt das Laden nicht, bleibt der letzte Stand stehen
 async function loadSocial() {
   try { return await api.listSocial(); } catch (e) { console.warn('Reaktionen und Kommentare nicht geladen', e); return {}; }
+}
+// Gleiche Zeilen behalten: ohne Änderung bleiben Liste, Nachschlagewerke und Ansichten, wie sie sind
+function keepSame(old, rows, idOf) {
+  const known = new Map(old.map((x) => [idOf(x), x]));
+  const out = rows.map((x) => { const o = known.get(idOf(x)); return o && JSON.stringify(o) === JSON.stringify(x) ? o : x; });
+  return out.length === old.length && out.every((x, i) => x === old[i]) ? old : out;
 }
 async function loadPeople() {
   try { return await api.listPeople(); } catch (e) { console.warn('Personenliste nicht geladen', e); return state.people; }
@@ -1610,8 +1825,15 @@ async function load() {
       [profiles, sessions, social, people] = await Promise.all([api.getProfiles(), api.listSessions(since), loadSocial(), loadPeople()]);
       if (state.user !== user) return;
     } while (rev !== state.rev);
-    Object.assign(state, { profiles, sessions, people, ...social, loadError: null });
-    saveCache();
+    const fresh = {
+      profiles: keepSame(state.profiles, profiles, (x) => x.id),
+      sessions: keepSame(state.sessions, sessions, (x) => x.id),
+      reactions: keepSame(state.reactions, social.reactions || state.reactions, (x) => `${x.session_id} ${x.user_id} ${x.emoji}`),
+      people: keepSame(state.people, people, (x) => x.id),
+      comments: keepSame(state.comments, social.comments || state.comments, (x) => x.id),
+    };
+    if (Object.keys(fresh).some((k) => fresh[k] !== state[k])) saveCache();
+    Object.assign(state, fresh, { loadError: null });
   } catch (e) {
     if (state.user !== user) return;
     state.loadError = errMsg(e);
@@ -1621,8 +1843,18 @@ async function load() {
   if (!typing()) render();
   drawComments();
   announceRequest();
-  loadAvatars().catch(() => {});
-  loadPhotos().catch(() => {}); // Fotos halten den Start nicht auf
+  loadAvatars().catch(() => {}).then(() => { if (state.user === user) settleIn(); });
+}
+// Wenn alles steht: fehlende Bilder noch einmal versuchen, andere Tabs und die nächsten Fotos vorbereiten
+let tidied = null; // Liste, zu der schon aufgeräumt ist
+function settleIn() {
+  photos.fill($app);
+  warmUp();
+  photos.prefetch([...photoSessions(), ...endedSessions(state.sessions).slice(0, FEED_FIRST)].map((s) => s.photo_path).filter(Boolean));
+  if (tidied === state.sessions || state.loadError) return;
+  tidied = state.sessions;
+  // Fotos, die zu keiner geladenen Session oder Person mehr gehören, vom Gerät löschen
+  setTimeout(() => { if (state.user) photos.prune([...state.sessions.map((s) => s.photo_path), ...Object.values(state.avatars)].filter(Boolean)); }, 2000);
 }
 
 const typing = () => document.activeElement?.matches('[data-form=profile] input');
@@ -1631,32 +1863,20 @@ async function loadAvatars() {
   const rev = state.rev;
   const avatars = await api.avatars(state.profiles.map((p) => p.id));
   if (state.user !== user || state.rev !== rev) return;
+  if (JSON.stringify(avatars) === JSON.stringify(state.avatars)) return;
   state.avatars = avatars;
   saveCache();
-  await loadPhotos();
+  if (!typing()) render();
 }
 async function saveAvatar(file) {
   await run(async () => {
     const photo = await compressPhoto(file, 512, 0.82, true);
     if (!photo) throw new Error('Das Bild konnte nicht verarbeitet werden. Bitte ein anderes wählen.');
-    state.avatars[state.user.id] = await api.setAvatar(state.user.id, photo);
+    const path = await api.setAvatar(state.user.id, photo);
+    photos.put(path, photo);
+    state.avatars[state.user.id] = path;
     changed();
   }, 'Profilbild gespeichert.');
-}
-
-// Foto-Links nur für die Sessions holen, die der Feed gerade zeigt
-async function loadPhotos() {
-  if (Date.now() - state.photoUrlsAt > URL_TTL) { state.photoUrls = {}; state.photoUrlsAt = Date.now(); }
-  const open = topPage()?.id;
-  const shown = state.sessions.filter((s) => s.ended_at).filter((s, i) => i < state.feedCount || s.id === open);
-  const missing = [...new Set([...Object.values(state.avatars), ...[...photoSessions(), ...(personPage() ? photoSessions(who()) : []), ...shown].map((s) => s.photo_path)].filter((p) => p && !state.photoUrls[p]))];
-  if (!missing.length) return;
-  const user = state.user;
-  const urls = await api.photoUrls(missing);
-  if (state.user !== user) return;
-  Object.assign(state.photoUrls, urls);
-  saveCache();
-  if (!typing()) render();
 }
 
 async function run(fn, okMsg) {
@@ -1673,7 +1893,14 @@ async function run(fn, okMsg) {
 }
 
 // ---------- Ereignisse ----------
-const goTab = (tab) => { state.pages = []; state.tab = tab; };
+function goTab(tab) {
+  if (tab !== state.tab) {
+    if (tab === 'feed') state.feedCount = FEED_FIRST; // beginnt wieder oben
+    if (tab === 'profile' && stages.has(tab)) drawn.delete(stages.get(tab).firstElementChild); // nicht Gespeichertes verwerfen
+  }
+  state.pages = [];
+  state.tab = tab;
+}
 async function onAction(el, x) {
   const a = el.dataset.action;
   if (a === 'list') {
@@ -1708,7 +1935,7 @@ async function onAction(el, x) {
     return;
   }
   if (a === 'auth-mode') { state.signup = !state.signup; render(); return; }
-  if (a === 'list-open') { const l = topPage(); l.id = l.id === el.dataset.id ? null : el.dataset.id; render(); await run(loadPhotos); return; }
+  if (a === 'list-open') { const l = topPage(); l.id = l.id === el.dataset.id ? null : el.dataset.id; render(); return; }
   if (a === 'list-all') { Object.assign(topPage(), { all: Boolean(el.dataset.all), id: null }); render(); scrollTop(); return; }
   if (a === 'back') { if (!back) closePage(); return; }
   if (a === 'records') { recordsSheet(el.dataset.kind); return; }
@@ -1716,7 +1943,7 @@ async function onAction(el, x) {
   if (a === 'recap-go') { recapGo(Number(el.dataset.d)); return; }
   if (a === 'range') { Object.assign(period(), { statsRange: el.dataset.range, statsAnchor: null }); render(); return; }
   if (a === 'shift') {
-    const pager = document.getElementById('pager');
+    const pager = stage().querySelector('#pager');
     const dir = Number(el.dataset.d);
     if (swipe || !pager || !neighbour(dir)) return;
     swipe = { pager };
@@ -1782,16 +2009,15 @@ async function onAction(el, x) {
   if (a === 'feed-at') { // zum Beitrag im Feed springen
     const { id } = el.dataset;
     const at = state.sessions.filter((s) => s.ended_at).findIndex((s) => s.id === id);
-    state.feedCount = Math.max(state.feedCount, at + 10);
     goTab('feed');
+    state.feedCount = Math.max(state.feedCount, at + FEED_FIRST);
     render();
     scrollTop();
-    const post = document.getElementById(`post-${id}`);
-    if (post) document.getElementById('scroll').scrollTop = post.offsetTop - document.querySelector('.top').offsetHeight - 8;
-    loadPhotos().catch(() => {});
+    const post = stage().querySelector(`#post-${CSS.escape(id)}`);
+    if (post) stage().scrollTop = post.offsetTop - stage().querySelector('.top').offsetHeight - 8;
     return;
   }
-  if (a === 'feed-more') { state.feedCount += 40; render(); await run(loadPhotos); return; }
+  if (a === 'feed-more') { feedMore(); return; }
   if (a === 'finish') { sessionSheet('finish'); return; }
   if (a === 'manual') { if (!swipe) sessionSheet('manual', null, el.dataset.day); return; }
   if (a === 'stats-at') { // Woche, Monat oder Jahr in der Statistik öffnen
@@ -1844,7 +2070,7 @@ async function onAction(el, x) {
     }
     return;
   }
-  if (a === 'photo') { openSheet(`<img class="photo-full" src="${esc(el.dataset.url)}" alt="Foto zur Session" data-action="close-sheet">`, 'full'); return; }
+  if (a === 'photo') { const url = await photos.get(el.dataset.photo); if (url) openSheet(`<img class="photo-full" src="${esc(url)}" alt="Foto zur Session" data-action="close-sheet">`, 'full'); return; }
   if (a === 'goal') {
     const input = el.closest('form').weekly_goal;
     input.value = Math.min(7, Math.max(1, Number(input.value) + Number(el.dataset.d)));
@@ -1947,6 +2173,8 @@ $sheet.addEventListener('change', (e) => {
   const file = t.files?.[0];
   if (!file) return;
   form.photo = file;
+  form.packed = compressPhoto(file);
+  form.packed.catch(() => {}); // die Meldung kommt beim Speichern
   if (form.previewUrl) URL.revokeObjectURL(form.previewUrl);
   form.previewUrl = URL.createObjectURL(file);
   const block = document.getElementById('photo-block');
