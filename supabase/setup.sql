@@ -89,6 +89,37 @@ create policy "sessions_update_own" on public.sessions for update to authenticat
   using (user_id = (select private.my_profile_id())) with check (user_id = (select private.my_profile_id()));
 create policy "sessions_delete_own" on public.sessions for delete to authenticated using (user_id = (select private.my_profile_id()));
 
+-- 4b) Reaktionen und Kommentare: Mitglieder sehen alles, schreiben und löschen nur Eigenes
+create table public.reactions (
+  session_id uuid not null references public.sessions (id) on delete cascade,
+  user_id    uuid not null references public.profiles (id) on delete cascade,
+  emoji      text not null check (char_length(emoji) between 1 and 16),
+  created_at timestamptz not null default now(),
+  primary key (session_id, user_id, emoji)
+);
+create index reactions_user_id_idx on public.reactions (user_id);
+create table public.comments (
+  id         uuid primary key default gen_random_uuid(),
+  session_id uuid not null references public.sessions (id) on delete cascade,
+  user_id    uuid not null references public.profiles (id) on delete cascade,
+  body       text not null check (char_length(body) <= 500 and char_length(trim(body)) > 0),
+  created_at timestamptz not null default now()
+);
+create index comments_session_id_idx on public.comments (session_id);
+create index comments_user_id_idx on public.comments (user_id);
+alter table public.reactions enable row level security;
+alter table public.comments enable row level security;
+revoke all on public.reactions, public.comments from anon, authenticated;
+grant select, delete on public.reactions, public.comments to authenticated;
+grant insert (session_id, user_id, emoji) on public.reactions to authenticated;
+grant insert (session_id, user_id, body) on public.comments to authenticated;
+create policy "reactions_read" on public.reactions for select to authenticated using ((select private.my_profile_id()) is not null);
+create policy "reactions_insert_own" on public.reactions for insert to authenticated with check (user_id = (select private.my_profile_id()));
+create policy "reactions_delete_own" on public.reactions for delete to authenticated using (user_id = (select private.my_profile_id()));
+create policy "comments_read" on public.comments for select to authenticated using ((select private.my_profile_id()) is not null);
+create policy "comments_insert_own" on public.comments for insert to authenticated with check (user_id = (select private.my_profile_id()));
+create policy "comments_delete_own" on public.comments for delete to authenticated using (user_id = (select private.my_profile_id()));
+
 -- 5) Fotos: privater Speicher, ein Ordner pro Person
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('checkins', 'checkins', false, 5242880, array['image/jpeg']);
