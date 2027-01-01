@@ -103,7 +103,7 @@ export function createSupabaseApi(cfg) {
     },
     async signup(email, password, name) {
       const { status } = check(await sb.functions.invoke('signup', { body: { email, password, name } }));
-      if (status !== 'ok') throw new Error(SIGNUP_ERRORS[status] || 'Das hat nicht geklappt. Bitte später erneut versuchen.');
+      if (status !== 'ok') throw Object.assign(new Error(SIGNUP_ERRORS[status] || 'Das hat nicht geklappt. Bitte später erneut versuchen.'), { status });
       return this.login(email, password);
     },
     async logout() {
@@ -135,6 +135,8 @@ export function createSupabaseApi(cfg) {
     },
     // Sportarten, die viele machen, beliebteste zuerst
     async popularSports() { return check(await sb.rpc('popular_sports')); },
+    // Ids für „Bau deine Crew auf“, höchstens fünf
+    async suggestedPeople() { return check(await sb.rpc('suggested_people')); },
 
     // Profilbilder: Dateien avatar-<Zeit>.jpg im eigenen Fotoordner, die neueste gilt
     async avatars(ids) {

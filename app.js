@@ -3,7 +3,8 @@ import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v
 import { ICON, sportIcon } from './icons.js?v=40';
 import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=40';
 import { createPhotos } from './photos.js?v=40';
-import { createOnboarding, AGE_MIN, AGE_MAX } from './onboarding.js?v=40';
+import { createOnboarding, AGE_MAX } from './onboarding.js?v=40';
+import { startTour, exampleData } from './tour.js?v=40';
 
 const VERSION = '1.16.3';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
@@ -337,8 +338,8 @@ const scrollTop = () => { const el = document.getElementById('scroll'); if (el) 
 function render() {
   if (!api) { drawPlain(setupView()); return; }
   if (!state.ready) { drawPlain('<div class="center"><div class="logo-big">Showed Up</div></div>'); return; }
-  if (!state.user) { drawPlain(loginView()); return; }
-  if (isNew()) {
+  if (!state.user && !state.signup) { drawPlain(loginView()); return; }
+  if (!state.user || isNew()) {
     const restore = onboarding.keep($app);
     drawPlain(onboarding.html());
     restore();
@@ -370,6 +371,19 @@ const onboarding = createOnboarding({
   esc, letter: (name) => letter(name), me, toast, rerender: () => render(),
   people: () => state.people,
   popular: () => api.popularSports(),
+  suggested: () => api.suggestedPeople(),
+  // Liefert bei einem Fehler dessen Kürzel, damit der Name noch einmal drankommt
+  async signup({ name, email, password }) {
+    let failed;
+    await run(async () => {
+      const id = await api.signup(email, password, name).catch((e) => { failed = e.status; throw e; });
+      state.user = { id };
+      state.signup = false;
+      goTab('home');
+      await refresh();
+    });
+    return failed;
+  },
   save: ({ age, goal, favorites }) => run(async () => {
     await api.saveAge(state.user.id, age);
     const patch = { weekly_goal: goal, onboarded_at: new Date().toISOString(), ...(favorites.length ? { favorites } : {}) };
@@ -377,11 +391,53 @@ const onboarding = createOnboarding({
     state.age = age;
     state.profiles = state.profiles.map((p) => (p.id === state.user.id ? { ...p, ...patch } : p));
     onboarding.forget();
+    try { localStorage.setItem(TOUR, state.user.id); } catch { /* egal */ }
     goTab('home');
     changed();
-    refresh(); // bereitet auch die anderen Tabs vor
+    openTour();
   }),
 });
+
+// Führung durch die App, einmal nach dem Onboarding. Solange sie läuft, zeigt state Beispieldaten:
+// load() und writeCache() lassen dann die Finger davon, am Ende kommt alles Echte zurück.
+const TOUR = 'showedup-tour'; // steht im Speicher, bis die Führung zu Ende ist, auch über ein Neuladen hinweg
+let tour = null; // { real, close }
+function openTour() {
+  if (tour || !state.user || isNew() || !me()) return;
+  const { profiles, sessions, reactions, comments, statsRange, statsAnchor } = state;
+  const real = { profiles, sessions, reactions, comments, statsRange, statsAnchor };
+  const own = me();
+  const { data, post } = exampleData(own, favoritesOf(own.id).filter((id) => !sportById(id).noTime).concat('gym').slice(0, 4));
+  tour = { real };
+  // Kurz nach Monatsbeginn wäre der Kalender auch mit Beispielen leer
+  const anchor = new Date().getDate() < 10 ? addDays(new Date(new Date().getFullYear(), new Date().getMonth(), 1), -1) : null;
+  Object.assign(state, data, { statsRange: 'month', statsAnchor: anchor });
+  state.rev++;
+  const on = (tab) => () => { closeSheet(); goTab(tab); render(); scrollTop(); };
+  const at = (sel) => () => stage().querySelector(sel);
+  const goal = goalOf(own.id);
+  const stops = [
+    { show: on('home'), title: `Hey ${own.display_name}, schön, dass du dabei bist!`, text: 'Gleich nimmst du deinen ersten Sport auf. Vorher zeige ich dir kurz die App.', button: 'Los geht’s' },
+    { show: on('home'), target: at('.band'), example: true, title: 'Deine Woche', text: `Jeder Tag mit Training zählt. Schaffst du ${goal === 1 ? 'deinen Tag' : `deine ${goal} Tage`}, wächst die Flamme.` },
+    { show: on('home'), target: at('[data-action=friends]'), title: 'Deine Crew', text: 'Hier oben rechts findest du Freunde und siehst, wer dich anfragt.' },
+    { show: on('feed'), target: at(`#post-${post}`), example: true, title: 'Der Feed', text: 'Hier landen die Trainings deiner Crew. Reagiere mit einem Emoji oder schreib etwas dazu.' },
+    { show: on('stats'), target: at('.page .card'), example: true, title: 'Deine Statistik', text: 'Jede Zahl und jeden Tag kannst du antippen. Wischen wechselt den Monat.' },
+    { show: on('profile'), target: at('.me-photo'), title: 'Dein Profil', text: 'Hier kommt dein Bild rein. Auch dein Wochenziel änderst du hier.' },
+    { show: on('home'), target: at('[data-action=manual]'), title: 'Etwas vergessen?', text: 'Mit dem Plus trägst du ein Training nach.' },
+    { show: on('home'), target: () => document.querySelector('.tab-start'), title: 'Jetzt du: Nimm deinen ersten Sport auf', text: 'Tippe auf Check-in, such dir die Sportart aus und die Zeit läuft.', button: 'Check-in' },
+  ];
+  tour.close = startTour(stops, { esc, done: (finished) => { endTour(); if (finished) startSheet(); } }).close;
+}
+function endTour() {
+  const { real } = tour;
+  tour = null;
+  try { localStorage.removeItem(TOUR); } catch { /* egal */ }
+  if (!state.user) return; // gerade abgemeldet
+  Object.assign(state, real);
+  goTab('home');
+  changed();
+  refreshNow();
+}
 // Nach dem Start die anderen Tabs unsichtbar vorbereiten, damit schon das erste Antippen sofort wirkt
 function warmUp() {
   const next = ['feed', 'stats', 'home', 'profile'].find((t) => !stages.has(t));
@@ -400,19 +456,17 @@ function setupView() {
     </div></div>`;
 }
 
-// Anmelden oder Konto erstellen, danach bleibt das iPhone angemeldet
+// Anmelden, danach bleibt das iPhone angemeldet. Neue Konten entstehen in onboarding.js
 function loginView() {
-  const neu = state.signup;
   return `<div class="auth">
     <div class="logo-big">Showed Up</div>
     ${state.loadError ? `<div class="card error-card">${esc(state.loadError)}</div>` : ''}
-    <form class="card" data-form="${neu ? 'signup' : 'login'}">
-      ${neu ? '<label>Dein Name<input name="name" required maxlength="30" autocomplete="nickname" placeholder="So sehen dich die anderen"></label>' : ''}
+    <form class="card" data-form="login">
       <label>E-Mail<input name="email" type="email" required autocomplete="username" autocapitalize="none" inputmode="email"></label>
-      <label>Passwort<input name="password" type="password" required minlength="8" maxlength="72" autocomplete="${neu ? 'new-password' : 'current-password'}" ${neu ? 'placeholder="Mindestens 8 Zeichen"' : ''}></label>
-      <button class="btn primary block">${neu ? 'Konto erstellen' : 'Anmelden'}</button>
+      <label>Passwort<input name="password" type="password" required minlength="8" maxlength="72" autocomplete="current-password"></label>
+      <button class="btn primary block">Anmelden</button>
     </form>
-    <button class="link" data-action="auth-mode">${neu ? 'Ich habe schon ein Konto' : 'Neu hier? Konto erstellen'}</button></div>`;
+    <button class="btn outline block first" data-action="auth-mode">Neu hier? Konto erstellen</button></div>`;
 }
 
 // Profilbild oder Anfangsbuchstabe
@@ -1290,7 +1344,7 @@ function profileView() {
         <div class="stepper"><button type="button" data-action="goal" data-d="-1" aria-label="Weniger">−</button>
         <input name="weekly_goal" type="number" min="1" max="7" value="${Math.min(7, p.weekly_goal || 3)}" readonly>
         <button type="button" data-action="goal" data-d="1" aria-label="Mehr">+</button></div></label>
-      ${state.age === undefined ? '' : `<label>Alter, nur für dich sichtbar<input name="age" type="number" inputmode="numeric" min="${AGE_MIN}" max="${AGE_MAX}" value="${state.age ?? ''}"></label>`}
+      ${state.age === undefined ? '' : `<label>Alter, nur für dich sichtbar<input name="age" type="number" inputmode="numeric" min="1" max="${AGE_MAX}" value="${state.age ?? ''}"></label>`}
       <button class="btn primary block">Speichern</button>
     </form>
     ${api.demo ? '' : '<button class="btn ghost block" data-action="logout">Abmelden</button>'}
@@ -1801,7 +1855,7 @@ let cacheTimer = null;
 function writeCache() {
   clearTimeout(cacheTimer);
   cacheTimer = null;
-  if (api.demo || !state.user) return;
+  if (api.demo || !state.user || tour) return;
   const { profiles, people, sessions, reactions, comments, avatars } = state;
   try { localStorage.setItem(CACHE, JSON.stringify({ user: state.user.id, profiles, people, sessions, reactions, comments, avatars })); } catch { /* Speicher voll: dann ohne */ }
 }
@@ -1865,7 +1919,7 @@ async function load() {
     do { // währenddessen etwas gespeichert? Dann ist die Antwort veraltet
       rev = state.rev;
       [profiles, sessions, social, people] = await Promise.all([api.getProfiles(), api.listSessions(since), loadSocial(), loadPeople()]);
-      if (state.user !== user) return;
+      if (state.user !== user || tour) return;
     } while (rev !== state.rev);
     const fresh = {
       profiles: keepSame(state.profiles, profiles, (x) => x.id),
@@ -1884,6 +1938,9 @@ async function load() {
   // Beim Tippen im Profil nicht dazwischenfunken
   if (!typing()) render();
   drawComments();
+  let unseen = false;
+  try { unseen = localStorage.getItem(TOUR) === user.id; } catch { /* egal */ }
+  if (unseen && !state.loadError) { openTour(); return; }
   announceRequest();
   loadAge().catch(() => {}); // das Feld fehlt dann bis zum nächsten Laden
   loadAvatars().catch(() => {}).then(() => { if (state.user === user) settleIn(); });
@@ -2143,17 +2200,7 @@ async function onSubmit(formEl) {
     });
     return;
   }
-  if (kind === 'signup') {
-    await run(async () => {
-      const id = await api.signup(f.get('email').trim().toLowerCase(), f.get('password'), f.get('name').trim());
-      state.signup = false;
-      state.user = { id };
-      goTab('home');
-      await refresh();
-    });
-    return;
-  }
-  if (kind === 'onboarding') { await onboarding.submit(); return; }
+  if (kind === 'onboarding') { if (!state.busy) await onboarding.submit(formEl); return; }
   if (kind === 'profile') {
     await run(async () => {
       const patch = { display_name: f.get('display_name').trim(), weekly_goal: Number(f.get('weekly_goal')) };
@@ -2256,7 +2303,7 @@ setInterval(tick, 1000);
 
 // Beim Zurückkehren in die App neu laden (z. B. wenn Lena eingecheckt hat)
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible' || !state.ready || $sheet.classList.contains('open')) return;
+  if (document.visibilityState !== 'visible' || !state.ready || tour || $sheet.classList.contains('open')) return;
   if (updateReady) location.reload();
   else if (state.user) refresh();
 });
@@ -2264,7 +2311,7 @@ document.addEventListener('visibilitychange', () => {
 // Solange die App offen ist: hat jemand eingecheckt, aufgehört oder angefragt? Nur dann alles neu laden
 setInterval(async () => {
   const user = state.user;
-  const idle = () => document.visibilityState === 'visible' && state.ready && state.user && state.user === user && !state.busy && !swipe && !back && !$sheet.classList.contains('open');
+  const idle = () => document.visibilityState === 'visible' && state.ready && state.user && state.user === user && !state.busy && !tour && !swipe && !back && !$sheet.classList.contains('open');
   if (!idle()) return;
   try {
     const ids = (list) => list.map((s) => s.id).sort().join();
@@ -2278,6 +2325,7 @@ setInterval(async () => {
 async function init() {
   if (!api) { render(); return; }
   api.onSignedOut?.(() => { if (state.user) signedOut(); });
+  state.signup = Boolean(api.startWithSignup);
   try {
     const id = api.rememberedUser?.() || await api.currentUser();
     if (id) state.user = { id };
@@ -2298,7 +2346,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadVersion || updateReady) return;
     updateReady = true;
-    if (state.user && !state.busy && !$sheet.classList.contains('open') && !document.activeElement?.closest('form')) location.reload();
+    if (state.user && !state.busy && !tour && !$sheet.classList.contains('open') && !document.activeElement?.closest('form')) location.reload();
   });
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
