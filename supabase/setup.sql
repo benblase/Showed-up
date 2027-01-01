@@ -5,6 +5,7 @@ create table public.profiles (
   id           uuid primary key default gen_random_uuid(),
   display_name text not null default 'Gymrat' check (char_length(display_name) between 1 and 30),
   weekly_goal  int  not null default 3 check (weekly_goal between 1 and 14),
+  categories   jsonb not null default '{}'::jsonb check (jsonb_typeof(categories) = 'object'), -- umbenannte und gelöschte Kategorien je Sportart
   created_at   timestamptz not null default now()
 );
 create table public.sessions (
@@ -78,7 +79,7 @@ alter table public.profiles enable row level security;
 alter table public.sessions enable row level security;
 revoke all on public.profiles, public.sessions from anon, authenticated;
 grant select on public.profiles to authenticated;
-grant update (display_name, weekly_goal) on public.profiles to authenticated;
+grant update (display_name, weekly_goal, categories) on public.profiles to authenticated;
 grant select, insert, update, delete on public.sessions to authenticated;
 create policy "profiles_read" on public.profiles for select to authenticated using ((select private.my_profile_id()) is not null);
 create policy "profiles_update_own" on public.profiles for update to authenticated
