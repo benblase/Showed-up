@@ -1,10 +1,10 @@
-import { createSupabaseApi } from './api.js?v=41';
-import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=41';
-import { ICON, sportIcon } from './icons.js?v=41';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=41';
-import { createPhotos } from './photos.js?v=41';
+import { createSupabaseApi } from './api.js?v=42';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=42';
+import { ICON, sportIcon } from './icons.js?v=42';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=42';
+import { createPhotos } from './photos.js?v=42';
 
-const VERSION = '1.17.0';
+const VERSION = '1.17.1';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -121,15 +121,6 @@ const period = () => personPage() || state;
 const nameOf = (id) => state.profiles.find((p) => p.id === id)?.display_name || 'Unbekannt';
 const activeOf = (id) => state.sessions.find((s) => s.user_id === id && !s.ended_at);
 
-function recentSports(userId) {
-  const out = [];
-  for (const s of state.sessions) {
-    if (s.user_id !== userId || !s.ended_at || !SPORTS.some((x) => x.id === s.sport) || out.includes(s.sport)) continue;
-    out.push(s.sport);
-    if (out.length === 5) break;
-  }
-  return out;
-}
 // Nachschlagewerke zu einer Liste, einmal gebaut. Neue Liste (jede Änderung erzeugt eine), neues Nachschlagewerk
 function indexed(build) {
   const cache = new WeakMap();
@@ -1316,19 +1307,83 @@ function closeSheet() {
   recap = null;
 }
 
-// Kacheln für die Sportart, zuletzt genutzte zuerst
-function sportGrid(selected, timer = false) {
-  const recents = recentSports(state.user.id);
-  const list = [...recents.map(sportById), ...SPORTS.filter((s) => !recents.includes(s.id))].filter((s) => !(timer && s.noTime));
-  return `<div class="sport-grid">${list.map((s) => `<button type="button" class="sport-tile ${s.id === selected ? 'on' : ''}" data-action="sport" data-sport="${s.id}"><i>${sportIcon(s.id)}</i><span>${esc(s.label)}</span></button>`).join('')}</div>`;
+// Auswahl der Sportart: oben die Favoriten, darunter alle Sportarten in aufklappbaren Gruppen
+let pick = null; // { timer, edit, open: Set mit offenen Gruppen }
+// Wie oft die Person welche Sportart gemacht hat
+const sportCounts = indexed((sessions) => {
+  const m = new Map();
+  for (const s of sessions) if (s.ended_at) { const k = `${s.user_id} ${s.sport}`; m.set(k, (m.get(k) || 0) + 1); }
+  return m;
+});
+// Selbst gewählt (profiles.favorites), sonst die meistgenutzten, aufgefüllt auf sechs
+function favoritesOf(uid) {
+  const known = (id) => SPORTS.some((s) => s.id === id);
+  const own = state.profiles.find((p) => p.id === uid)?.favorites?.filter(known);
+  if (own?.length) return own;
+  const n = sportCounts(state.sessions);
+  const count = (s) => n.get(`${uid} ${s.id}`) || 0;
+  const used = SPORTS.filter((s) => s.id !== 'other' && count(s)).sort((a, b) => count(b) - count(a)).map((s) => s.id);
+  return [...new Set([...used.slice(0, 6), ...DEFAULT_FAVORITES])].slice(0, 6);
+}
+function sportTile(s, selected, favs) {
+  const fav = favs.includes(s.id);
+  const mark = pick.edit ? `<em class="${fav ? 'on' : ''}">${fav ? ICON.check : ICON.plus}</em>` : '';
+  return `<button type="button" class="sport-tile ${!pick.edit && s.id === selected ? 'on' : ''}" data-action="${pick.edit ? 'favorite' : 'sport'}" data-sport="${s.id}" ${pick.edit ? `aria-pressed="${fav}"` : ''}>${mark}<i>${sportIcon(s.id)}</i><span>${esc(s.label)}</span></button>`;
+}
+function sportPicker(selected) {
+  const favs = favoritesOf(state.user.id);
+  const shown = (s) => pick.edit || !(pick.timer && s.noTime); // Schritte haben keinen Timer
+  const grid = (list) => `<div class="sport-grid">${list.filter(shown).map((s) => sportTile(s, selected, favs)).join('')}</div>`;
+  return `<div class="field-head"><h3 class="field-label">Favoriten</h3><button type="button" class="link" data-action="favorites-edit">${pick.edit ? 'Fertig' : 'Bearbeiten'}</button></div>
+    ${grid(favs.map(sportById))}
+    <h3 class="field-label">Alle Sportarten</h3>
+    <div class="sport-groups">${SPORT_GROUPS.map((g) => {
+    const open = pick.open.has(g.id);
+    return `<section><button type="button" class="sport-group ${open ? 'open' : ''}" data-action="sport-group" data-group="${g.id}" aria-expanded="${open}"><i>${sportIcon(g.sports[0].id)}</i><b>${esc(g.label)}</b>${ICON.down}</button>${open ? grid(g.sports) : ''}</section>`;
+  }).join('')}</div>`;
+}
+const newPick = (timer) => { pick = { timer, edit: false, open: new Set() }; };
+function renderPicker() {
+  const box = document.getElementById('sport-picker');
+  if (box) box.innerHTML = sportPicker(form?.sport);
+}
+function toggleFavorite(id) {
+  const favs = favoritesOf(state.user.id);
+  if (favs.includes(id) && favs.length === 1) { toast('Ein Favorit muss bleiben.', true); return; }
+  if (!favs.includes(id) && favs.length >= MAX_FAVORITES) { toast(`Höchstens ${MAX_FAVORITES} Favoriten.`, true); return; }
+  saveFavorites(favs.includes(id) ? favs.filter((x) => x !== id) : [...favs, id]);
+  renderPicker();
+}
+// Sofort anzeigen, im Hintergrund speichern. Tippt man schnell, geht immer nur der letzte Stand raus
+let favSave = null; // { id, next, old }
+async function saveFavorites(list) {
+  const { id, favorites: old } = me();
+  const set = (v) => { const p = state.profiles.find((x) => x.id === id); if (p) p.favorites = v; changed(); };
+  set(list);
+  if (favSave?.id === id) { favSave.next = list; return; }
+  const job = { id, next: list, old };
+  favSave = job;
+  try {
+    while (job.next) {
+      const favorites = job.next;
+      job.next = null;
+      await api.updateProfile(id, { favorites });
+      job.old = favorites;
+      if (!job.next && state.user?.id === id) set(favorites); // falls inzwischen ein älterer Stand geladen wurde
+    }
+  } catch (e) {
+    if (state.user?.id === id) { set(job.old); renderPicker(); }
+    toast(errMsg(e), true);
+  } finally { if (favSave === job) favSave = null; }
 }
 // Check-in: erst die Sportart, dann läuft der Timer
 function startSheet() {
+  newPick(true);
   openSheet(`<div class="sheet-bar">
       <button type="button" class="link" data-action="close-sheet">Abbrechen</button>
       <h2>Was trainierst du?</h2>
       <span></span>
-    </div>${sportGrid(null, true)}`);
+    </div><div id="sport-picker">${sportPicker(null)}</div>`, 'tall');
 }
 // Check-in bei laufendem Timer: die eigene Session ansehen, beenden erst mit dem Knopf
 function liveSheet() {
@@ -1460,9 +1515,11 @@ function sessionSheet(mode, id, day) {
 // Oben im Formular: gewählte Sportart, antippen öffnet die Kacheln
 function renderSportPick(open) {
   const sp = form.sport && sportById(form.sport);
+  newPick(false);
+  if (sp?.group && !favoritesOf(state.user.id).includes(sp.id)) pick.open.add(sp.group); // gewählte Kachel bleibt sichtbar
   document.getElementById('sport-pick').innerHTML = (sp
     ? `<button type="button" class="sport-head ${open ? 'open' : ''}" data-action="toggle-sports"><i>${sportIcon(sp.id)}</i><b>${esc(sp.label)}</b>${ICON.down}</button>`
-    : '<h3 class="pick-title">Was hast du gemacht?</h3>') + (open ? sportGrid(form.sport) : '');
+    : '<h3 class="pick-title">Was hast du gemacht?</h3>') + (open ? `<div id="sport-picker">${sportPicker(form.sport)}</div>` : '');
   document.getElementById('form-rest').hidden = !sp;
 }
 function pickSport(id) {
@@ -1507,7 +1564,7 @@ function addWith() {
 // alte Sessions bleiben dabei unverändert und behalten auch gelöschte Kategorien.
 const catsOf = (uid, sport) => state.profiles.find((p) => p.id === uid)?.categories?.[sport] || {};
 const catName = (uid, sport, v) => catsOf(uid, sport).names?.[v] || v;
-const catTags = (s) => [s.details?.variant, ...(s.details?.workout || [])].filter(Boolean).map((v) => catName(s.user_id, s.sport, v));
+const catTags = (s) => [s.details?.variant, ...(s.details?.workout || [])].filter((v) => v && v !== sportName(s.sport)).map((v) => catName(s.user_id, s.sport, v)); // alte Ski-Sessions: Kategorie „Ski“ nicht doppelt
 const myCat = (v) => catName(state.user.id, form.sport, v);
 const sameText = (a, b) => a.toLowerCase() === b.toLowerCase();
 // Alle Schlüssel: feste, dazu eigene aus früheren Sessions dieser Sportart
@@ -2023,6 +2080,14 @@ async function onAction(el, x) {
     }, 'Timer läuft. Gutes Training!');
     return;
   }
+  if (a === 'sport-group') {
+    const g = el.dataset.group;
+    if (!pick.open.delete(g)) pick.open.add(g);
+    renderPicker();
+    return;
+  }
+  if (a === 'favorites-edit') { pick.edit = !pick.edit; renderPicker(); return; }
+  if (a === 'favorite') { toggleFavorite(el.dataset.sport); return; }
   if (a === 'toggle-sports') { renderSportPick(!el.classList.contains('open')); return; }
   if (a === 'react') { closeSheet(); toggleReaction(el.dataset.id, el.dataset.emoji); return; }
   if (a === 'react-menu') { reactMenu(el); return; }

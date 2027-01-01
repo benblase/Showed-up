@@ -111,6 +111,14 @@ select t.fails('select * from public.people()', 'Personenliste ohne Anmeldung');
 select t.fails('select public.histories()', 'Jahreszahlen ohne Anmeldung');
 select t.fails('select * from public.profiles', 'Profile ohne Anmeldung');
 select t.fails('select * from public.photo_moves_open(1)', 'Foto-Umzug ohne Anmeldung');
+-- Favoriten: nur eigene, nur bekannte Form
+reset role; select t.as('Ben K.'); set role authenticated;
+update public.profiles set favorites = '["gym", "snowboard"]' where id = t.id('Ben');
+select t.ok((select favorites from public.profiles where id = t.id('Ben')) = '["gym", "snowboard"]', 'eigene Favoriten speichern');
+update public.profiles set favorites = '["run"]' where id = t.id('Lena');
+select t.ok((select favorites from public.profiles where id = t.id('Lena')) is null, 'fremde Favoriten bleiben');
+select t.fails(format('update public.profiles set favorites = %L where id = t.id(''Ben'')', f), 'Favoriten abgelehnt: ' || f)
+  from unnest(array['[]', '{}', '"gym"', '["<b>"]', '[1]', '["a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a"]']) f;
 reset role;
 -- Foto-Umzug: gelöschte Fotos kommen nicht zurück
 insert into private.photo_moves (old_path, new_path) select photo_path, user_id || '/umzug_' || id || '.jpg' from public.sessions where photo_path is not null;
