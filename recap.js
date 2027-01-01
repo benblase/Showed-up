@@ -1,8 +1,8 @@
 // Jahresrückblick zum Durchtippen und die Rekorde, die aus aktiven Tagen entstehen.
 // Gerechnet wird nur mit dem, was app.js übergibt: Tage als 'JJJJ-MM-TT',
 // Trainings als { day, sport, mins, key, joint } (key = zusammengelegte Session, joint = mit der anderen Person).
-import { ICON, sportIcon } from './icons.js?v=35';
-import { sportName } from './sports.js?v=35';
+import { ICON, sportIcon } from './icons.js?v=36';
+import { sportName } from './sports.js?v=36';
 
 const at = (key) => new Date(`${key}T12:00:00`); // mittags, damit die Zeitumstellung keinen Tag verschiebt
 const pad = (n) => String(n).padStart(2, '0');
@@ -165,7 +165,7 @@ export function recapPages(r, name, { esc, fmtDur }) {
     row('Stärkster Wochentag', WEEKDAYS[bw], whole(`data-weekday="${bw}"`)),
     row('Tage am Stück', r.run.n, span(r.run.from, plusDays(r.run.to, 1))),
     r.perfect.length ? row('Perfekte Wochen', r.perfect.length, 'data-action="records" data-kind="weeks"') : '',
-    r.top.length ? row('Top-Sportart', esc(sportName(r.top[0].id)), whole(`data-sport="${r.top[0].id}"`)) : '',
+    r.top.length ? row('Top-Sportart', esc(sportName(r.top[0].id)), whole(`data-sport="${esc(r.top[0].id)}"`)) : '',
     r.together?.joint ? row(`Mit ${esc(r.together.name)}`, `${r.together.joint} ${r.together.joint === 1 ? 'Tag' : 'Tage'}`, whole(`data-mate="${esc(r.together.name)}"`)) : '',
   ].join('')}</div>`]);
   return pages;

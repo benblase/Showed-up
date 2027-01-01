@@ -1,10 +1,10 @@
-import { createSupabaseApi } from './api.js?v=35';
-import { createDemoApi } from './demo-api.js?v=35';
-import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=35';
-import { ICON, sportIcon } from './icons.js?v=35';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=35';
+import { createSupabaseApi } from './api.js?v=36';
+import { createDemoApi } from './demo-api.js?v=36';
+import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=36';
+import { ICON, sportIcon } from './icons.js?v=36';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=36';
 
-const VERSION = '1.14.2';
+const VERSION = '1.15.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -15,7 +15,7 @@ const configured = Boolean(cfg.url && cfg.anonKey && !cfg.url.startsWith('DEINE'
 const api = DEMO ? createDemoApi() : configured ? createSupabaseApi(cfg) : null;
 
 const state = {
-  ready: false, user: null, profiles: [], sessions: [], reactions: [], comments: [], avatars: {}, photoUrls: {}, photoUrlsAt: 0, rev: 0,
+  ready: false, user: null, profiles: [], people: [], signup: false, sessions: [], reactions: [], comments: [], avatars: {}, photoUrls: {}, photoUrlsAt: 0, rev: 0,
   tab: 'home', pages: [], busy: false, loadError: null, feedCount: 40,
 };
 const $app = document.getElementById('app');
@@ -67,6 +67,9 @@ function toast(msg, isError = false) {
 }
 function errMsg(e) {
   const m = e?.message || String(e);
+  if (/profiles_name_idx/i.test(m)) return 'Den Namen gibt es schon. Nimm zum Beispiel einen Buchstaben dazu.';
+  if (/profiles_name_clean/i.test(m)) return 'Der Name geht so nicht. Nimm Buchstaben und Zahlen, höchstens 30 Zeichen.';
+  if (/request gone/i.test(m)) return 'Die Anfrage gibt es nicht mehr.';
   if (/one_active_session|duplicate key/i.test(m)) return 'Es läuft bereits eine Session.';
   if (/column .*(sport|details)|schema cache/i.test(m)) return 'Datenbank veraltet: supabase/setup.sql bitte prüfen.';
   if (/permission denied|JWT/i.test(m)) return 'Die Anmeldung konnte nicht erneuert werden. Bitte später erneut versuchen.';
@@ -171,7 +174,7 @@ function drawPlain(html) {
 // Inhalt über der unteren Leiste: der gewählte Tab oder die oberste Unterseite.
 // Eine Unterseite ist ein Eintrag { kind, … } in state.pages. PAGES[kind](page) liefert { title, count, html }.
 // Kopf mit Zurück, Wischen zurück und die alte Scrollposition kommen für alle von hier.
-const PAGES = { list: listView, person: personView };
+const PAGES = { list: listView, person: personView, friends: friendsView };
 const topPage = () => state.pages[state.pages.length - 1];
 function openPage(page) {
   if ($sheet.classList.contains('open')) closeSheet();
@@ -204,7 +207,7 @@ function screen(pages = state.pages) {
     </header>` : `<header class="top">
       <button class="round-btn" data-action="manual" aria-label="Training nachtragen">${ICON.plus}</button>
       <div class="top-title">${titles[state.tab]}</div>
-      <button class="round-btn" data-action="refresh" aria-label="Aktualisieren">${ICON.refresh}</button>
+      ${state.tab === 'home' ? friendsButton() : `<button class="round-btn" data-action="refresh" aria-label="Aktualisieren">${ICON.refresh}</button>`}
     </header>`}
     <main class="content ${sub ? 'sub' : `tab-${state.tab}`}">${error}${body}</main>`;
 }
@@ -239,16 +242,19 @@ function setupView() {
     </div></div>`;
 }
 
-// Login: beim ersten Mal legt man sein Passwort fest, danach bleibt das iPhone angemeldet.
+// Anmelden oder Konto erstellen, danach bleibt das iPhone angemeldet
 function loginView() {
+  const neu = state.signup;
   return `<div class="auth">
     <div class="logo-big">Showed Up</div>
     ${state.loadError ? `<div class="card error-card">${esc(state.loadError)}</div>` : ''}
-    <form class="card" data-form="login">
+    <form class="card" data-form="${neu ? 'signup' : 'login'}">
+      ${neu ? '<label>Dein Name<input name="name" required maxlength="30" autocomplete="nickname" placeholder="So sehen dich die anderen"></label>' : ''}
       <label>E-Mail<input name="email" type="email" required autocomplete="username" autocapitalize="none" inputmode="email"></label>
-      <label>Passwort<input name="password" type="password" required minlength="8" maxlength="72" autocomplete="current-password" placeholder="Beim ersten Mal selbst festlegen"></label>
-      <button class="btn primary block">Anmelden</button>
-    </form></div>`;
+      <label>Passwort<input name="password" type="password" required minlength="8" maxlength="72" autocomplete="${neu ? 'new-password' : 'current-password'}" ${neu ? 'placeholder="Mindestens 8 Zeichen"' : ''}></label>
+      <button class="btn primary block">${neu ? 'Konto erstellen' : 'Anmelden'}</button>
+    </form>
+    <button class="link" data-action="auth-mode">${neu ? 'Ich habe schon ein Konto' : 'Neu hier? Konto erstellen'}</button></div>`;
 }
 
 // Profilbild oder Anfangsbuchstabe
@@ -261,21 +267,23 @@ const personLink = (id, html) => `<button type="button" class="person-link" data
 // Laufende Uhr einer Session, tick() zählt sie weiter
 const timer = (s) => `<span class="timer" data-start="${s.started_at}">0:00:00</span>`;
 // Alle, die dabei waren: wer eingetragen hat zuerst
-const peopleOf = (s) => [...new Set([nameOf(s.user_id), ...(s.details?.with || [])])];
+// Zugeordnet wird über die ID (details.with_ids), nie über den Namen. Ohne Freundschaft bleibt es beim Namen.
+const isVisible = (id) => state.profiles.some((p) => p.id === id);
+function peopleIn(s) {
+  const ids = s.details?.with_ids || [];
+  const list = [{ id: s.user_id, name: nameOf(s.user_id) }, ...(s.details?.with || []).map((name, i) => (isVisible(ids[i]) ? { id: ids[i], name: nameOf(ids[i]) } : { id: null, name }))];
+  return list.filter((p, i) => list.findIndex((x) => x.id === p.id && x.name === p.name) === i);
+}
+const peopleOf = (s) => peopleIn(s).map((p) => p.name);
+const wasWith = (s, id) => Boolean(s.details?.with_ids?.includes(id));
 function avatars(s, cls = '', link = false) {
-  const names = peopleOf(s);
+  const people = peopleIn(s);
   const one = (id) => (link ? personLink(id, avatar(id, cls)) : avatar(id, cls));
-  if (names.length < 2) return one(s.user_id);
-  return `<span class="avatars">${names.slice(0, 3).map((n, i) => {
-    const p = i ? state.profiles.find((x) => x.display_name === n) : { id: s.user_id };
-    return p ? one(p.id) : `<span class="avatar guest ${cls}">${esc(n.slice(0, 1))}</span>`;
-  }).join('')}</span>`;
+  if (people.length < 2) return one(s.user_id);
+  return `<span class="avatars">${people.slice(0, 3).map(({ id, name }) => (id ? one(id) : `<span class="avatar guest ${cls}">${esc(name.slice(0, 1))}</span>`)).join('')}</span>`;
 }
 // „Ben und Lena“, jeder Name mit Konto führt zur Profilseite
-const peopleLinks = (s) => joinNames(peopleOf(s).map((n, i) => {
-  const p = i ? state.profiles.find((x) => x.display_name === n) : { id: s.user_id };
-  return p ? personLink(p.id, esc(n)) : esc(n);
-}));
+const peopleLinks = (s) => joinNames(peopleIn(s).map(({ id, name }) => (id ? personLink(id, esc(name)) : esc(name))));
 // Kennzahl: Beschriftung oben, Zahl darunter
 const metric = (label, value) => `<div class="metric"><span>${label}</span><b>${value}</b></div>`;
 const dec1 = (n) => (Math.round(n * 10) / 10).toFixed(1).replace('.', ',');
@@ -422,7 +430,7 @@ function sportsCard(uid) {
 }
 // Alle Freigegebenen mit ihrer Woche: wer gerade trainiert steht oben, dann du, dann der Rest
 function crewCard(ws) {
-  if (state.profiles.length < 2) return '';
+  if (state.profiles.length < 2) return `<h3 class="section">Deine Crew</h3><section class="card"><button class="btn outline block first" data-action="friends">${ICON.friends}Freunde hinzufügen</button></section>`;
   const rank = (p) => (activeOf(p.id) ? 2 : 0) + (p.id === state.user.id ? 1 : 0);
   const sorted = [...state.profiles].sort((a, b) => rank(b) - rank(a));
   const resting = sorted.filter((p) => !activeOf(p.id)).map((p) => {
@@ -693,7 +701,7 @@ function sportRows(list, span) {
   const bySport = {};
   for (const s of list) { const x = (bySport[s.sport] ||= { keys: new Set(), mins: 0 }); x.keys.add(groupKey(s)); x.mins += minutesOf(s); }
   const ranked = Object.entries(bySport).sort((a, b) => b[1].keys.size - a[1].keys.size || b[1].mins - a[1].mins);
-  return ranked.map(([id, x]) => `<button class="sport-row" data-action="list" data-sport="${id}" ${span}>
+  return ranked.map(([id, x]) => `<button class="sport-row" data-action="list" data-sport="${esc(id)}" ${span}>
       <i class="sicon">${sportIcon(id)}</i>
       <div class="sport-main"><div class="sport-line"><span>${esc(sportById(id).label)}</span><b>${x.keys.size}×</b></div>
         <div class="sport-bar"><div style="width:${(x.keys.size / ranked[0][1].keys.size) * 100}%"></div></div></div>
@@ -782,11 +790,13 @@ function recapCard(year) {
 let recap = null; // { pages, i }
 function openRecap(year) {
   const uid = state.user.id;
-  const partner = state.profiles.find((p) => p.id !== uid);
+  // Mit wem du am häufigsten trainiert hast
+  const together = (p) => state.sessions.filter((s) => s.user_id === uid && whenOf(s).day.startsWith(String(year)) && wasWith(s, p.id)).length;
+  const partner = state.profiles.filter((p) => p.id !== uid).sort((a, b) => together(b) - together(a))[0];
   const of = (id, mate) => state.sessions.filter((s) => s.user_id === id && s.ended_at).map((s) => ({
-    day: whenOf(s).day, sport: s.sport, mins: minutesOf(s), key: groupKey(s), joint: Boolean(mate && s.details?.with?.includes(mate)),
+    day: whenOf(s).day, sport: s.sport, mins: minutesOf(s), key: groupKey(s), joint: Boolean(mate) && wasWith(s, mate),
   }));
-  const data = yearRecap(year, of(uid, partner?.display_name), partner ? of(partner.id, nameOf(uid)) : [], partner?.display_name);
+  const data = yearRecap(year, of(uid, partner?.id), partner ? of(partner.id, uid) : [], partner?.display_name);
   if (!data) return;
   recap = { pages: recapPages(data, nameOf(uid), { esc, fmtDur }), i: 0 };
   $sheet.classList.add('open');
@@ -825,7 +835,7 @@ function listItems(l) {
   const out = state.sessions.filter((s) => s.user_id === who()
     && (s.ended_at || !l.sport) && (!l.sport || s.sport === l.sport)
     && (l.all || (whenOf(s).day >= l.from && whenOf(s).day < l.to))
-    && (!l.mate || s.details?.with?.includes(l.mate)) && (!l.weekday || (new Date(s.started_at).getDay() + 6) % 7 === Number(l.weekday))
+    && (!l.mate || peopleOf(s).includes(l.mate)) && (!l.weekday || (new Date(s.started_at).getDay() + 6) % 7 === Number(l.weekday))
     && (l.by !== 'time' || minutesOf(s)) && (l.by !== 'km' || kmOf(s)) && (l.by !== 'steps' || stepsOf(s)));
   if (l.by === 'time') out.sort((a, b) => minutesOf(b) - minutesOf(a));
   if (l.by === 'km') out.sort((a, b) => kmOf(b) - kmOf(a));
@@ -984,8 +994,50 @@ function personView({ id }) {
     ${photosCard(id)}
     ${recentCard(id)}
     <h3 class="section">Statistik</h3>
-    ${statsView()}`;
+    ${statsView()}
+    ${id === state.user.id ? '' : `<button class="btn ghost danger block" data-action="friend-remove" data-id="${id}">Freundschaft beenden</button>`}`;
   return { title: nameOf(id), html };
+}
+
+// Freunde: Anfragen, bestätigte Freunde und alle anderen in der App
+const requests = () => state.people.filter((p) => p.relation === 'received');
+function friendsButton() {
+  const n = requests().length;
+  return `<button class="round-btn" data-action="friends" aria-label="Freunde${n ? `, ${n} ${n === 1 ? 'Anfrage' : 'Anfragen'}` : ''}">${ICON.friends}${n ? `<em class="count">${n}</em>` : ''}</button>`;
+}
+const letter = (name) => `<span class="avatar guest">${esc(name.slice(0, 1))}</span>`;
+function friendsView() {
+  const friends = state.profiles.filter((p) => p.id !== state.user.id);
+  const others = state.people.filter((p) => p.relation === 'sent' || p.relation === 'none');
+  const block = (title, rows) => (rows.length ? `<h3 class="section">${title}</h3><section class="card list friends">${rows.join('')}</section>` : '');
+  const html = `${block('Anfragen', requests().map((p) => `<div class="row">${letter(p.display_name)}<span>${esc(p.display_name)}</span>
+      <button class="btn ghost sm" data-action="friend-answer" data-id="${p.id}" aria-label="${esc(p.display_name)} ablehnen">Ablehnen</button>
+      <button class="btn primary sm" data-action="friend-answer" data-accept="1" data-id="${p.id}" aria-label="${esc(p.display_name)} annehmen">Annehmen</button></div>`))}
+    ${block('Deine Crew', friends.map((p) => `<button class="row" data-action="person" data-id="${p.id}">${avatar(p.id)}<span>${esc(p.display_name)}</span><b>${ICON.next}</b></button>`))}
+    ${block('Auch dabei', others.map((p) => `<div class="row">${letter(p.display_name)}<span>${esc(p.display_name)}</span>${p.relation === 'sent'
+    ? `<button class="btn ghost sm" data-action="friend-remove" data-id="${p.id}" aria-label="Anfrage an ${esc(p.display_name)} zurückziehen">Angefragt</button>`
+    : `<button class="btn primary sm" data-action="friend-ask" data-id="${p.id}" aria-label="${esc(p.display_name)} anfragen">Anfragen</button>`}</div>`))}`;
+  return { title: 'Freunde', html };
+}
+// Neue Anfrage: einmal als Hinweis zeigen, danach steht sie unter „Freunde“
+const ASKED = 'showedup-asked';
+function announceRequest() {
+  if ($sheet.classList.contains('open') || topPage()?.kind === 'friends' || state.busy || typing() || swipe || back) return;
+  let seen = [];
+  try { seen = JSON.parse(localStorage.getItem(ASKED)) || []; } catch { /* leer */ }
+  const key = (p) => `${p.id} ${p.since}`;
+  const p = requests().find((x) => !seen.includes(key(x)));
+  if (!p) return;
+  try { localStorage.setItem(ASKED, JSON.stringify([...seen, key(p)].slice(-50))); } catch { /* egal */ }
+  openSheet(`<div class="request">${letter(p.display_name)}
+      <h2>${esc(p.display_name)} möchte mit dir befreundet sein</h2>
+      <p>Ihr seht dann gegenseitig eure Trainings, Bilder und wer gerade aktiv ist.</p>
+      <button class="btn primary block" data-action="friend-answer" data-accept="1" data-id="${p.id}">Annehmen</button>
+      <button class="btn ghost block" data-action="friend-answer" data-id="${p.id}">Ablehnen</button>
+      <button class="link" data-action="close-sheet">Später</button></div>`);
+}
+async function friendChange(fn, okMsg) {
+  await run(async () => { await fn(); state.rev++; await refreshNow(); }, okMsg);
 }
 
 function profileView() {
@@ -1105,7 +1157,7 @@ function sessionSheet(mode, id, day) {
   const sport = src ? src.sport : null; // beim Nachtragen zuerst wählen
   form = {
     mode, session: src, photo: null, previewUrl: null, sport, workout: [...(d.workout || [])], variant: d.variant || null, added: { workout: [], variant: [] }, catEdit: false,
-    start, dur: Math.min(24 * 60 - 1, dur), noClock: Boolean(d.no_clock), days, with: [...(d.with || [])], companions: companionsOf(uid),
+    start, dur: Math.min(24 * 60 - 1, dur), noClock: Boolean(d.no_clock), days, with: mode === 'edit' ? peopleOf(src).slice(1) : [], companions: companionsOf(uid),
     km: mode === 'edit' ? Number(d.distance_km) || 0 : lastKm(sport),
     steps: Math.max(MIN_STEPS, stepsOf({ details: d })),
   };
@@ -1179,7 +1231,7 @@ function companionsOf(uid) {
   const names = state.profiles.filter((p) => p.id !== uid).map((p) => p.display_name);
   for (const s of state.sessions) {
     if (s.user_id !== uid) continue;
-    for (const n of s.details?.with || []) if (!names.includes(n)) names.push(n);
+    for (const n of peopleOf(s).slice(1)) if (!names.includes(n)) names.push(n);
     if (names.length >= 8) break;
   }
   return names;
@@ -1434,7 +1486,7 @@ async function saveSession(f) {
   if (form.dur < 1 && !form.noClock && !sp.noTime) return showFormError('Die Dauer muss mindestens eine Minute sein.');
   if (start - new Date() > 60000) return showFormError('Der Start darf nicht in der Zukunft liegen.');
 
-  const { workout, variant, distance_km, with: _with, no_clock, title: _title, ...details } = form.mode === 'edit' ? form.session.details || {} : {}; // unbekannte Angaben behalten
+  const { workout, variant, distance_km, with: _with, with_ids: _ids, no_clock, title: _title, ...details } = form.mode === 'edit' ? form.session.details || {} : {}; // unbekannte Angaben behalten
   if (form.noClock || sp.noTime) details.no_clock = true;
   if (sp.fields.includes('steps')) details.steps = form.steps;
   else if (form.session?.sport === 'steps' && form.sport !== 'walk') delete details.steps;
@@ -1442,7 +1494,13 @@ async function saveSession(f) {
   if (title) details.title = title;
   if (sp.fields.includes('workout') && form.workout.length) details.workout = form.workout;
   if (sp.fields.includes('variant') && form.variant) details.variant = form.variant;
-  if (form.with.length) details.with = form.with;
+  if (form.with.length) {
+    const before = form.session ? peopleIn(form.session) : [];
+    const idOf = (n) => state.profiles.find((p) => p.id !== state.user.id && p.display_name === n)?.id;
+    const old = form.session?.details || {};
+    details.with = form.with;
+    details.with_ids = form.with.map((n) => before.find((p) => p.id && p.name === n)?.id || idOf(n) || old.with_ids?.[old.with?.indexOf(n)] || null);
+  }
   if (sp.fields.includes('distance') && form.km > 0) details.distance_km = form.km;
 
   const old = form.mode === 'edit' ? form.session : null;
@@ -1499,20 +1557,20 @@ const CACHE = 'showedup-cache-v1';
 const URL_TTL = 23 * 3600e3; // Foto-Links gelten 24 Stunden
 function saveCache() {
   if (api.demo || !state.user) return;
-  const { profiles, sessions, reactions, comments, avatars, photoUrls, photoUrlsAt } = state;
-  try { localStorage.setItem(CACHE, JSON.stringify({ user: state.user.id, profiles, sessions, reactions, comments, avatars, photoUrls, photoUrlsAt })); } catch { /* Speicher voll: dann ohne */ }
+  const { profiles, people, sessions, reactions, comments, avatars, photoUrls, photoUrlsAt } = state;
+  try { localStorage.setItem(CACHE, JSON.stringify({ user: state.user.id, profiles, people, sessions, reactions, comments, avatars, photoUrls, photoUrlsAt })); } catch { /* Speicher voll: dann ohne */ }
 }
 function loadCache() {
   try {
     const c = JSON.parse(localStorage.getItem(CACHE));
     if (!c || c.user !== state.user.id || !c.profiles.length) return false;
-    Object.assign(state, { profiles: c.profiles, sessions: c.sessions, reactions: c.reactions || [], comments: c.comments || [], avatars: c.avatars || {}, photoUrls: c.photoUrls || {}, photoUrlsAt: c.photoUrlsAt || 0 });
+    Object.assign(state, { profiles: c.profiles, people: c.people || [], sessions: c.sessions, reactions: c.reactions || [], comments: c.comments || [], avatars: c.avatars || {}, photoUrls: c.photoUrls || {}, photoUrlsAt: c.photoUrlsAt || 0 });
     return true;
   } catch { return false; }
 }
 function signedOut() {
   try { localStorage.removeItem(CACHE); } catch { /* egal */ }
-  Object.assign(state, { user: null, profiles: [], sessions: [], reactions: [], comments: [], avatars: {}, photoUrls: {}, photoUrlsAt: 0, tab: 'home', loadError: null, statsAnchor: null, pages: [] });
+  Object.assign(state, { user: null, profiles: [], people: [], signup: false, sessions: [], reactions: [], comments: [], avatars: {}, photoUrls: {}, photoUrlsAt: 0, tab: 'home', loadError: null, statsAnchor: null, pages: [] });
   state.rev++;
   if ($sheet.classList.contains('open')) closeSheet();
   render();
@@ -1532,22 +1590,27 @@ function dropSession(id) {
 async function loadSocial() {
   try { return await api.listSocial(); } catch (e) { console.warn('Reaktionen und Kommentare nicht geladen', e); return {}; }
 }
+async function loadPeople() {
+  try { return await api.listPeople(); } catch (e) { console.warn('Personenliste nicht geladen', e); return state.people; }
+}
 let refreshing = null;
 function refresh() {
   refreshing ||= load().finally(() => { refreshing = null; });
   return refreshing;
 }
+// Nach einer Änderung: ein schon laufendes Laden abwarten, dann frisch holen
+async function refreshNow() { await refreshing; await refresh(); }
 async function load() {
   const user = state.user;
   try {
     const since = '2000-01-01T00:00:00Z'; // alle Sessions (für Statistik früherer Monate und Jahre)
-    let rev, profiles, sessions, social;
+    let rev, profiles, sessions, social, people;
     do { // währenddessen etwas gespeichert? Dann ist die Antwort veraltet
       rev = state.rev;
-      [profiles, sessions, social] = await Promise.all([api.getProfiles(), api.listSessions(since), loadSocial()]);
+      [profiles, sessions, social, people] = await Promise.all([api.getProfiles(), api.listSessions(since), loadSocial(), loadPeople()]);
       if (state.user !== user) return;
     } while (rev !== state.rev);
-    Object.assign(state, { profiles, sessions, ...social, loadError: null });
+    Object.assign(state, { profiles, sessions, people, ...social, loadError: null });
     saveCache();
   } catch (e) {
     if (state.user !== user) return;
@@ -1557,6 +1620,7 @@ async function load() {
   // Beim Tippen im Profil nicht dazwischenfunken
   if (!typing()) render();
   drawComments();
+  announceRequest();
   loadAvatars().catch(() => {});
   loadPhotos().catch(() => {}); // Fotos halten den Start nicht auf
 }
@@ -1624,6 +1688,26 @@ async function onAction(el, x) {
     return;
   }
   if (a === 'live') { liveSheet(); return; }
+  if (a === 'friends') { openPage({ kind: 'friends' }); return; }
+  if (a === 'friend-ask') { await friendChange(() => api.askFriend(el.dataset.id)); return; }
+  if (a === 'friend-answer') {
+    const accept = Boolean(el.dataset.accept);
+    const name = state.people.find((p) => p.id === el.dataset.id)?.display_name;
+    if ($sheet.classList.contains('open')) closeSheet();
+    await friendChange(() => api.answerFriend(el.dataset.id, accept), accept ? `${name} ist jetzt in deiner Crew.` : 'Anfrage abgelehnt.');
+    return;
+  }
+  if (a === 'friend-remove') {
+    const { id } = el.dataset;
+    const friend = isVisible(id);
+    if (friend && !confirm(`Freundschaft mit ${nameOf(id)} beenden? Ihr seht euch dann gegenseitig nicht mehr.`)) return;
+    await friendChange(async () => {
+      await api.removeFriend(id);
+      if (friend) state.pages = state.pages.filter((p) => p.kind === 'friends');
+    }, friend ? 'Freundschaft beendet.' : 'Anfrage zurückgezogen.');
+    return;
+  }
+  if (a === 'auth-mode') { state.signup = !state.signup; render(); return; }
   if (a === 'list-open') { const l = topPage(); l.id = l.id === el.dataset.id ? null : el.dataset.id; render(); await run(loadPhotos); return; }
   if (a === 'list-all') { Object.assign(topPage(), { all: Boolean(el.dataset.all), id: null }); render(); scrollTop(); return; }
   if (a === 'back') { if (!back) closePage(); return; }
@@ -1780,6 +1864,16 @@ async function onSubmit(formEl) {
     });
     return;
   }
+  if (kind === 'signup') {
+    await run(async () => {
+      const id = await api.signup(f.get('email').trim().toLowerCase(), f.get('password'), f.get('name').trim());
+      state.signup = false;
+      state.user = { id };
+      goTab('home');
+      await refresh();
+    });
+    return;
+  }
   if (kind === 'profile') {
     await run(async () => {
       const patch = { display_name: f.get('display_name').trim(), weekly_goal: Number(f.get('weekly_goal')) };
@@ -1877,15 +1971,16 @@ document.addEventListener('visibilitychange', () => {
   else if (state.user) refresh();
 });
 
-// Solange die App offen ist: hat jemand eingecheckt oder aufgehört? Nur dann alles neu laden
+// Solange die App offen ist: hat jemand eingecheckt, aufgehört oder angefragt? Nur dann alles neu laden
 setInterval(async () => {
   const user = state.user;
   const idle = () => document.visibilityState === 'visible' && state.ready && state.user && state.user === user && !state.busy && !swipe && !back && !$sheet.classList.contains('open');
   if (!idle()) return;
   try {
     const ids = (list) => list.map((s) => s.id).sort().join();
-    const now = ids(await api.listActive());
-    if (idle() && now !== ids(state.sessions.filter((s) => !s.ended_at))) await refresh();
+    const rel = (list) => list.map((p) => p.id + p.relation).sort().join();
+    const [active, people] = await Promise.all([api.listActive(), loadPeople()]);
+    if (idle() && (ids(active) !== ids(state.sessions.filter((s) => !s.ended_at)) || rel(people) !== rel(state.people))) await refresh();
   } catch { /* beim nächsten Mal */ }
 }, 30e3);
 
