@@ -1,6 +1,6 @@
 /* Showed Up · Tanne, Limette, Weiß
    Tanne (--accent) für Aktivität und Aktionen, Limette (--pop) nur als Glanzpunkt. Alle Farben stehen hier oben. */
-@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=43) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=44) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
 :root {
   --bg: #f4f4f2;
   --surface: #ffffff;
@@ -413,7 +413,9 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
 .photo-btns .btn.primary { color: #fff; }
 .photo-filled { position: relative; }
 .photo-preview { display: block; width: 100%; aspect-ratio: 4 / 5; max-height: 52dvh; object-fit: cover; border-radius: var(--radius); }
-.photo-change { position: absolute; right: 10px; bottom: 10px; margin: 0; background: rgba(255, 255, 255, 0.94); color: var(--ink); font-size: 0.86rem; padding: 8px 12px; border-radius: 999px; }
+.photo-tools { position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; justify-content: space-between; }
+.photo-tools > * { margin: 0; border: 0; background: rgba(255, 255, 255, 0.94); color: var(--ink); font: inherit; font-size: 0.86rem; font-weight: 600; line-height: 1.4; padding: 8px 12px; border-radius: 999px; }
+.photo-tools .danger { color: var(--danger); }
 /* Überschriften im Check-in-Formular: alle gleich, größer als der Text in den Knöpfen */
 #form-rest > label, #form-rest .field-label, .photo-title { font-family: var(--display); font-size: 1.2rem; font-weight: 800; color: var(--ink); }
 #form-rest > label { margin-bottom: 18px; }

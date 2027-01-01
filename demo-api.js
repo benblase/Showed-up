@@ -1,6 +1,6 @@
 // Demo-Modus (?demo): gleiche Schnittstelle wie api.js, Daten nur lokal im Browser.
 // Zum Ausprobieren ohne Supabase. Fotos bleiben nur bis zum Neuladen erhalten.
-import { SPORT_PATHS } from './icons.js?v=43';
+import { SPORT_PATHS } from './icons.js?v=44';
 
 const NEW = new URLSearchParams(location.search).get('demo') === 'neu'; // ?demo=neu: Registrierung, Onboarding und Führung
 const KEY = `showedup-demo-v8${NEW ? '-neu' : ''}`;
@@ -134,10 +134,10 @@ export function createDemoApi() {
       const s = { id: crypto.randomUUID(), user_id: userId, started_at: new Date().toISOString(), ended_at: null, sport, details: {}, note: null, photo_path: null };
       db.sessions.push(s); save(); return structuredClone(s);
     },
-    async updateSession(session, { startedAt, endedAt, sport, details, note, photo }) {
+    async updateSession(session, { startedAt, endedAt, sport, details, note, photo, removePhoto }) {
       const s = db.sessions.find((x) => x.id === session.id);
       Object.assign(s, { started_at: startedAt, ended_at: endedAt, sport, details, note: note || null });
-      const p = storePhoto(photo); if (p) s.photo_path = p;
+      const p = storePhoto(photo); if (p) s.photo_path = p; else if (removePhoto) s.photo_path = null;
       save(); return structuredClone(s);
     },
     async addSession(userId, { startedAt, endedAt, sport, details, note, photo }) {

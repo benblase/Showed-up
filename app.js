@@ -1,10 +1,10 @@
-import { createSupabaseApi } from './api.js?v=43';
-import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=43';
-import { ICON, sportIcon } from './icons.js?v=43';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=43';
-import { createPhotos } from './photos.js?v=43';
-import { createOnboarding, AGE_MAX } from './onboarding.js?v=43';
-import { startTour, exampleData } from './tour.js?v=43';
+import { createSupabaseApi } from './api.js?v=44';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=44';
+import { ICON, sportIcon } from './icons.js?v=44';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=44';
+import { createPhotos } from './photos.js?v=44';
+import { createOnboarding, AGE_MAX } from './onboarding.js?v=44';
+import { startTour, exampleData } from './tour.js?v=44';
 
 const VERSION = '1.18.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
@@ -1534,7 +1534,7 @@ function sessionSheet(mode, id, day) {
   const d = mode === 'edit' ? src.details || {} : {};
   const sport = src ? src.sport : null; // beim Nachtragen zuerst wählen
   form = {
-    mode, session: src, photo: null, previewUrl: null, sport, workout: [...(d.workout || [])], variant: d.variant || null, added: { workout: [], variant: [] }, catEdit: false,
+    mode, session: src, photo: null, noPhoto: false, previewUrl: null, sport, workout: [...(d.workout || [])], variant: d.variant || null, added: { workout: [], variant: [] }, catEdit: false,
     start, dur: Math.min(24 * 60 - 1, dur), noClock: Boolean(d.no_clock), days, with: mode === 'edit' ? peopleOf(src).slice(1) : [], companions: companionsOf(uid),
     km: mode === 'edit' ? Number(d.distance_km) || 0 : lastKm(sport),
     steps: Math.max(MIN_STEPS, stepsOf({ details: d })),
@@ -1563,7 +1563,10 @@ function sessionSheet(mode, id, day) {
       </div>
       <div class="photo-filled" ${oldPhoto ? '' : 'hidden'}>
         <img class="photo-preview" alt="Ausgewähltes Foto">
-        <label class="photo-change">Anderes Foto<input type="file" accept="image/*" data-action="pick-photo" hidden></label>
+        <div class="photo-tools">
+          <button type="button" class="danger" data-action="remove-photo">Foto löschen</button>
+          <label>Anderes Foto<input type="file" accept="image/*" data-action="pick-photo" hidden></label>
+        </div>
       </div>
     </div>
 
@@ -1851,6 +1854,16 @@ function updateSaveState() {
   btn.disabled = false;
   btn.textContent = form.photo || form.mode === 'edit' ? 'Speichern' : 'Ohne Foto speichern';
 }
+// Foto aus dem Formular nehmen. Ein schon gespeichertes wird erst mit „Speichern“ gelöscht, Abbrechen behält es.
+function removePhoto() {
+  if (form.previewUrl) URL.revokeObjectURL(form.previewUrl);
+  Object.assign(form, { photo: null, packed: null, previewUrl: null, noPhoto: true });
+  const block = document.getElementById('photo-block');
+  block.querySelector('.photo-preview').removeAttribute('src');
+  block.querySelector('.photo-empty').hidden = false;
+  block.querySelector('.photo-filled').hidden = true;
+  updateSaveState();
+}
 function showFormError(msg) {
   const el = document.getElementById('form-error');
   el.textContent = msg;
@@ -1906,9 +1919,10 @@ async function saveSession(f) {
   await run(async () => {
     const photo = form.photo ? await form.packed : null; // Foto ist freiwillig, verkleinert wird es schon beim Auswählen
     if (form.photo && !photo) throw new Error('Das Foto konnte nicht verarbeitet werden. Bitte ein anderes wählen.');
-    const payload = { startedAt: start.toISOString(), endedAt: end.toISOString(), sport: form.sport, details, note: f.get('note').trim(), photo };
+    const payload = { startedAt: start.toISOString(), endedAt: end.toISOString(), sport: form.sport, details, note: f.get('note').trim(), photo, removePhoto: !photo && form.noPhoto };
     const row = form.mode === 'manual' ? await api.addSession(state.user.id, payload) : await api.updateSession(form.session, payload);
     const msg = { finish: 'Session gespeichert.', manual: 'Training nachgetragen.', edit: 'Änderungen gespeichert.' }[form.mode];
+    if (old?.photo_path && old.photo_path !== row.photo_path) await photos.drop(old.photo_path);
     if (photo) photos.put(row.photo_path, photo);
     closeSheet();
     putSession(row);
@@ -2201,6 +2215,7 @@ async function onAction(el, x) {
   }
   if (a === 'post-menu') { postMenu(el); return; }
   if (a === 'edit') { sessionSheet('edit', el.dataset.id); return; }
+  if (a === 'remove-photo') { removePhoto(); return; }
   if (a === 'cat-edit') { addOwn(el.dataset.group); form.catEdit = !form.catEdit; renderOptions(el.dataset.group); return; }
   if (a === 'cat') { editCat(el.dataset.group, el.dataset.value); return; }
   if (a === 'ask') { $sheet.querySelector('.ask')?.answer(el.dataset.v); return; }
