@@ -364,6 +364,13 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
 .stepper input { margin: 0; text-align: center; font-weight: 800; font-size: 1.2rem; width: 70px; }
 .version { text-align: center; color: #8a8a8e; font-size: 0.75rem; margin-top: 20px; }
 
+/* Benachrichtigungen */
+.push-card { margin: 12px 0; }
+.switch { flex: none; position: relative; width: 51px; height: 31px; border: 0; border-radius: 999px; background: var(--ring); transition: background 0.2s; }
+.switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgb(0 0 0 / 0.2); transition: transform 0.2s; }
+.switch[aria-checked="true"] { background: var(--accent); }
+.switch[aria-checked="true"]::after { transform: translateX(20px); }
+
 /* Freunde */
 .search { position: relative; margin-bottom: 0; }
 .search svg { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; color: var(--muted); }

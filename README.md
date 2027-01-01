@@ -6,6 +6,12 @@ Trainings-Tracker als Web-App (PWA). Kein Build-Schritt.
 - `supabase/setup.sql`, danach `supabase/migrations/`: Datenbank, Zugriffsregeln und Fotospeicher.
 - `supabase/functions/signup/`: Registrierung. `first-login` ist stillgelegt.
 
+## Push-Benachrichtigungen
+
+Datenbank-Trigger legen Nachrichten in `private.pushes` ab und wecken die Edge Function `push`, die sie verschickt. Texte: `supabase/functions/push/texts.js`. Das Schlüsselpaar erzeugt die Function beim ersten Aufruf selbst, der geheime Teil bleibt in der Datenbank.
+Einrichten: Migration `2027-01-02_push.sql`, Function `push` ohne JWT-Prüfung veröffentlichen, einmal per POST aufrufen. Vor jedem Veröffentlichen der Function `cp sports.js supabase/functions/push/`, nach neuen Sportarten erneut veröffentlichen (sonst fehlt nur der Name der Sportart).
+Ansehen ohne Konto: `?demo=push`. Prüfen: `supabase/tests/push.test.mjs`. Auf dem iPhone nur in der App auf dem Home-Bildschirm, ab iOS 16.4.
+
 ## Zugriff
 
 Jede Person sieht nur sich selbst und bestätigte Freunde. Das regelt die Datenbank, nicht die App. Ändern kann jede Person nur Eigenes.

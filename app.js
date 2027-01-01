@@ -3,6 +3,7 @@ import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v
 import { ICON, sportIcon } from './icons.js?v=40';
 import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=40';
 import { createPhotos } from './photos.js?v=40';
+import { createPush } from './push.js?v=40';
 
 const VERSION = '1.16.3';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
@@ -1230,6 +1231,36 @@ async function invite() {
     else { await navigator.clipboard.writeText(url); toast('Link kopiert.'); }
   } catch (e) { if (e.name !== 'AbortError') toast('Das Teilen hat nicht geklappt.', true); }
 }
+// Benachrichtigungen: einmal fragen, sobald jemand in der Crew ist
+const push = createPush({ api, rerender: () => { if (!typing()) render(); } });
+function askPush() {
+  if (!push.shouldAsk() || state.profiles.length < 2 || me()?.onboarded_at === null || $sheet.classList.contains('open') || state.pages.length || state.busy || typing() || swipe || back) return;
+  push.asked();
+  openSheet(`<div class="request">${avatar(state.profiles.find((p) => p.id !== state.user.id).id)}
+      <h2>Mitbekommen, wenn deine Crew trainiert?</h2>
+      <p>Du bekommst auch Bescheid bei Kommentaren, Reaktionen und Anfragen.</p>
+      <button class="btn primary block" data-action="push-on">Einschalten</button>
+      <button class="link" data-action="close-sheet">Später</button></div>`);
+}
+// Angetippte Benachrichtigung: ?open=person/<id>, session/<id>, comments/<id>, feed oder friends
+let link = new URLSearchParams(location.search).get('open');
+function openLink() {
+  const [kind, id] = (link || '').split('/');
+  if (!kind || !state.user) return;
+  link = null;
+  const url = new URL(location.href);
+  url.searchParams.delete('open');
+  history.replaceState(null, '', url);
+  const known = state.sessions.find((s) => s.id === id);
+  if ($sheet.classList.contains('open')) { if (form) return; closeSheet(); }
+  goTab(kind === 'feed' || kind === 'comments' ? 'feed' : 'home');
+  if (kind === 'friends') openPage({ kind: 'friends' });
+  else if (kind === 'person' && isVisible(id)) openPage({ kind: 'person', id });
+  else if (kind === 'session' && known) openPage({ kind: 'list', from: whenOf(known).day, to: dayKey(addDays(known.started_at, 1)), id });
+  else render();
+  if (kind === 'comments' && known) commentsSheet(id);
+}
+
 // Neue Anfrage: einmal als Hinweis zeigen, danach steht sie unter „Freunde“
 const ASKED = 'showedup-asked';
 function announceRequest() {
@@ -1267,6 +1298,7 @@ function profileView() {
         <button type="button" data-action="goal" data-d="1" aria-label="Mehr">+</button></div></label>
       <button class="btn primary block">Speichern</button>
     </form>
+    ${push.html()}
     ${api.demo ? '' : '<button class="btn ghost block" data-action="logout">Abmelden</button>'}
     <div class="version">Showed Up ${VERSION}</div>`;
 }
@@ -1794,6 +1826,7 @@ function signedOut() {
   clearTimeout(cacheTimer);
   try { localStorage.removeItem(CACHE); } catch { /* egal */ }
   photos.clear();
+  push.signedOut().catch(() => {});
   Object.assign(state, { user: null, profiles: [], people: [], signup: false, sessions: [], reactions: [], comments: [], avatars: {}, tab: 'home', feedCount: FEED_FIRST, loadError: null, statsAnchor: null, pages: [] });
   state.rev++;
   if ($sheet.classList.contains('open')) closeSheet();
@@ -1857,7 +1890,9 @@ async function load() {
   // Beim Tippen im Profil nicht dazwischenfunken
   if (!typing()) render();
   drawComments();
+  if (!state.loadError) openLink();
   announceRequest();
+  push.load(user.id).then(() => { if (state.user === user) askPush(); }).catch((e) => console.warn('Benachrichtigungen nicht geladen', e));
   loadAvatars().catch(() => {}).then(() => { if (state.user === user) settleIn(); });
 }
 // Wenn alles steht: fehlende Bilder noch einmal versuchen, andere Tabs und die nächsten Fotos vorbereiten
@@ -1970,7 +2005,13 @@ async function onAction(el, x) {
   }
   if (a === 'tab') { goTab(el.dataset.tab); render(); scrollTop(); return; }
   if (a === 'refresh') { el.classList.add('spin'); await refresh(); el.classList.remove('spin'); return; }
+  if (a === 'push') { await run(() => push.toggle(el.dataset.kind)); return; }
+  if (a === 'push-on') {
+    await run(async () => { const ok = await push.turnOn(); closeSheet(); if (ok) toast('Benachrichtigungen sind an.'); });
+    return;
+  }
   if (a === 'logout') {
+    await push.turnOff().catch(() => {}); // solange die Anmeldung noch gilt
     await api.logout();
     signedOut();
     return;
@@ -2259,4 +2300,9 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
     if (state.user && !state.busy && !$sheet.classList.contains('open') && !document.activeElement?.closest('form')) location.reload();
   });
   navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('message', (e) => { // Benachrichtigung angetippt, App war schon offen
+    if (typeof e.data?.open !== 'string') return;
+    link = e.data.open;
+    if (state.user) refresh();
+  });
 }

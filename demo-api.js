@@ -139,6 +139,9 @@ export function createDemoApi() {
       db.comments.push(c); save(); return { ...c };
     },
     async deleteComment(id) { db.comments = db.comments.filter((c) => c.id !== id); save(); },
+    async pushKey() { return null; },
+    async pushPrefs() { return { training: true, comments: true, reactions: true, friends: true, ...db.push }; },
+    async savePushPrefs(id, prefs) { db.push = prefs; save(); },
     async photoUrls(paths) {
       const out = {};
       for (const p of paths) {

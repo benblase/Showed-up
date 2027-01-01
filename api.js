@@ -199,6 +199,15 @@ export function createSupabaseApi(cfg) {
     async deleteComment(id) {
       check(await sb.from('comments').delete().eq('id', id));
     },
+    // Push-Benachrichtigungen: Schlüssel des Absenders, dieses Gerät an- und abmelden, eigene Auswahl
+    async pushKey() { return check(await sb.rpc('push_key')); },
+    async pushRegister(endpoint, p256dh, auth) { check(await sb.rpc('push_register', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth })); },
+    async pushForget(endpoint) { check(await sb.rpc('push_forget', { p_endpoint: endpoint })); },
+    async pushPrefs() {
+      const row = check(await sb.from('push_prefs').select('training, comments, reactions, friends').maybeSingle());
+      return row || { training: true, comments: true, reactions: true, friends: true };
+    },
+    async savePushPrefs(id, prefs) { check(await sb.from('push_prefs').upsert({ user_id: id, ...prefs })); },
     async photoUrls(paths) {
       if (!paths.length) return {};
       const data = check(await sb.storage.from(BUCKET).createSignedUrls(paths, 60 * 60 * 24));
