@@ -190,6 +190,20 @@ export function createSupabaseApi(cfg) {
         user_id: userId, started_at: startedAt, ended_at: endedAt, sport, details, note: note || null, photo_path,
       }).select(COLS).single().then(mapped));
     },
+    // Viele Trainings auf einmal (Strava-Verlauf). Was es unter der id schon gibt, bleibt unverändert. Liefert die neuen Zeilen.
+    async addImport(rows) {
+      const added = [];
+      for (let i = 0; i < rows.length; i += 500) {
+        added.push(...check(await sb.from('sessions').upsert(rows.slice(i, i + 500), { onConflict: 'id', ignoreDuplicates: true }).select(COLS)).map(withNote));
+      }
+      return added;
+    },
+    async removeImport(userId, tag) {
+      const mine = (q) => q.eq('user_id', userId).eq('details->>import', tag);
+      const paths = check(await mine(sb.from('sessions').select('photo_path')).not('photo_path', 'is', null)).map((s) => s.photo_path); // nachträglich ergänzte Fotos
+      if (paths.length) check(await sb.storage.from(BUCKET).remove(paths));
+      check(await mine(sb.from('sessions').delete()));
+    },
     async deleteSession(session) {
       if (session.photo_path) await sb.storage.from(BUCKET).remove([session.photo_path]);
       check(await sb.from('sessions').delete().eq('id', session.id));

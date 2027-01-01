@@ -3,6 +3,7 @@ import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_S
 import { ICON, sportIcon } from './icons.js?v=43';
 import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=43';
 import { createPhotos } from './photos.js?v=43';
+import { planImport, readExport, startChoice, stravaView, toRows, withIds } from './strava.js?v=43';
 
 const VERSION = '1.17.2';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
@@ -299,7 +300,7 @@ function showStage(el) {
 // Inhalt über der unteren Leiste: der gewählte Tab oder die oberste Unterseite.
 // Eine Unterseite ist ein Eintrag { kind, … } in state.pages. PAGES[kind](page) liefert { title, count, html }.
 // Kopf mit Zurück, Wischen zurück und die alte Scrollposition kommen für alle von hier.
-const PAGES = { list: listView, person: personView, friends: friendsView };
+const PAGES = { list: listView, person: personView, friends: friendsView, strava: stravaPage };
 const topPage = () => state.pages[state.pages.length - 1];
 function openPage(page) {
   if ($sheet.classList.contains('open')) closeSheet();
@@ -539,7 +540,7 @@ function monthsCard(uid) {
 const sectionHead = (title, attrs, link = 'Alle ansehen') => `<div class="section-head"><h3 class="section">${title}</h3><button class="link" ${attrs}>${link}</button></div>`;
 
 // Neueste Bilder von allen oder einer Person, Tippen springt zum Beitrag im Feed
-const photoSessions = (uid) => state.sessions.filter((s) => s.ended_at && s.photo_path && (!uid || s.user_id === uid)).slice(0, 6);
+const photoSessions = (uid) => endedSessions(state.sessions).filter((s) => s.photo_path && (!uid || s.user_id === uid)).slice(0, 6);
 function photosCard(uid) {
   const list = photoSessions(uid);
   if (!list.length) return '';
@@ -578,7 +579,8 @@ function crewCard(ws) {
 
 // Feed: Fotos von allen, neueste zuerst. Die Karten setzt drawFeed einzeln ein
 const feedView = () => '<div class="feed"></div>';
-const endedSessions = indexed((sessions) => sessions.filter((s) => s.ended_at));
+// Übernommene Strava-Trainings (details.import) zählen überall, stehen aber nie im Feed
+const endedSessions = indexed((sessions) => sessions.filter((s) => s.ended_at && !s.details?.import));
 function feedItems(from = 0) {
   const ended = endedSessions(state.sessions);
   const items = [];
@@ -1289,8 +1291,59 @@ function profileView() {
         <button type="button" data-action="goal" data-d="1" aria-label="Mehr">+</button></div></label>
       <button class="btn primary block">Speichern</button>
     </form>
+    <button class="btn outline block" data-action="strava">Strava-Verlauf übernehmen</button>
     ${api.demo ? '' : '<button class="btn ghost block" data-action="logout">Abmelden</button>'}
     <div class="version">Showed Up ${VERSION}</div>`;
+}
+
+// Strava-Verlauf: Datei wählen, Vorschau, übernehmen, rückgängig machen. Lesen und Abgleich stehen in strava.js
+const mySessions = () => state.sessions.filter((s) => s.user_id === state.user.id);
+function stravaPage(page) { return { title: 'Strava-Verlauf', html: stravaView(page, mySessions(), { esc, metric, fmtDate }) }; }
+async function pickStrava(file) {
+  const page = topPage();
+  const uid = state.user.id;
+  page.reading = true;
+  render();
+  try {
+    const { items, unread } = await readExport(file);
+    Object.assign(page, { data: { items: await withIds(items, uid), unread }, choice: startChoice(items) });
+  } catch (e) { toast(errMsg(e), true); }
+  page.reading = false;
+  if (topPage() === page && state.user?.id === uid) { render(); scrollTop(); }
+}
+async function saveStrava(btn) {
+  const page = topPage();
+  await run(async () => {
+    const { fresh } = planImport(page.data.items, page.choice, mySessions());
+    btn.disabled = true;
+    btn.textContent = 'Übernimmt …';
+    const uid = state.user.id;
+    try {
+      const rows = await api.addImport(toRows(fresh, uid, new Date().toISOString()));
+      if (state.user?.id !== uid) return;
+      const ids = new Set(rows.map((x) => x.id));
+      state.sessions = [...rows, ...state.sessions.filter((s) => !ids.has(s.id))].sort((a, b) => whenOf(b).t - whenOf(a).t);
+      page.data = null;
+      changed();
+      if (topPage() === page) scrollTop();
+      toast(rows.length === 1 ? '1 Training übernommen.' : `${fmtSteps(rows.length)} Trainings übernommen.`);
+    } catch (e) { // ein Teil kann schon gespeichert sein: frisch laden, dann zeigt die Vorschau nur den Rest
+      if (state.user?.id === uid) { state.rev++; await refreshNow(); }
+      throw e;
+    } finally {
+      if (btn.isConnected && page.data) { drawn.delete(stage().firstElementChild); render(); }
+    }
+  });
+}
+async function undoStrava(tag) {
+  const mine = mySessions().filter((s) => s.details?.import === tag);
+  if (!mine.length || !confirm(`${mine.length === 1 ? 'Dieses Training' : `Diese ${fmtSteps(mine.length)} Trainings`} wieder aus der App löschen? Bei Strava ändert sich nichts.`)) return;
+  await run(async () => {
+    await api.removeImport(state.user.id, tag);
+    const gone = new Set(mine.map((s) => s.id));
+    state.sessions = state.sessions.filter((s) => !gone.has(s.id));
+    changed();
+  }, 'Import rückgängig gemacht.');
 }
 
 // ---------- Abschluss-Overlay (Beenden und Nachtragen) ----------
@@ -2041,6 +2094,10 @@ async function onAction(el, x) {
   if (a === 'live') { liveSheet(); return; }
   if (a === 'friends') { openPage({ kind: 'friends' }); return; }
   if (a === 'invite') { await invite(); return; }
+  if (a === 'strava') { openPage({ kind: 'strava' }); return; }
+  if (a === 'strava-save') { await saveStrava(el); return; }
+  if (a === 'strava-undo') { await undoStrava(el.dataset.tag); return; }
+  if (a === 'strava-reset') { topPage().data = null; render(); scrollTop(); return; }
   if (a === 'friend-ask') { await friendChange(() => api.askFriend(el.dataset.id)); return; }
   if (a === 'friend-answer') {
     const accept = Boolean(el.dataset.accept);
@@ -2142,7 +2199,9 @@ async function onAction(el, x) {
   }
   if (a === 'feed-at') { // zum Beitrag im Feed springen
     const { id } = el.dataset;
-    const at = state.sessions.filter((s) => s.ended_at).findIndex((s) => s.id === id);
+    const at = endedSessions(state.sessions).findIndex((s) => s.id === id);
+    const old = at < 0 && state.sessions.find((s) => s.id === id);
+    if (old) { openPage({ kind: 'list', from: whenOf(old).day, to: plusDays(whenOf(old).day, 1), id }); return; } // steht nicht im Feed
     goTab('feed');
     state.feedCount = Math.max(state.feedCount, at + FEED_FIRST);
     render();
@@ -2285,6 +2344,8 @@ $app.addEventListener('input', (e) => {
 $app.addEventListener('change', (e) => {
   const file = e.target.dataset.action === 'pick-avatar' && e.target.files?.[0];
   if (file) { saveAvatar(file); e.target.value = ''; }
+  if (e.target.dataset.action === 'pick-strava' && e.target.files?.[0]) pickStrava(e.target.files[0]);
+  if (e.target.dataset.strava) { topPage().choice[e.target.dataset.strava] = e.target.value; render(); }
 });
 window.visualViewport?.addEventListener('resize', fitKeyboard);
 window.visualViewport?.addEventListener('scroll', fitKeyboard);
