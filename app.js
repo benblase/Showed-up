@@ -4,7 +4,7 @@ import { SPORTS, WORKOUTS, MIN_STEPS, sportById, sportName, sportTitle } from '.
 import { ICON, sportIcon } from './icons.js';
 import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js';
 
-const VERSION = '1.10.1';
+const VERSION = '1.12.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -16,7 +16,7 @@ const api = DEMO ? createDemoApi() : configured ? createSupabaseApi(cfg) : null;
 
 const state = {
   ready: false, user: null, profiles: [], sessions: [], reactions: [], comments: [], avatars: {}, photoUrls: {}, photoUrlsAt: 0, rev: 0,
-  tab: 'home', busy: false, loadError: null, feedCount: 40,
+  tab: 'home', pages: [], busy: false, loadError: null, feedCount: 40,
 };
 const $app = document.getElementById('app');
 const $sheet = document.getElementById('sheet');
@@ -161,6 +161,43 @@ function draw(el, html) {
 function drawPlain(html) {
   if (document.getElementById('view') || drawn.get($app) !== html) { drawn.set($app, html); $app.innerHTML = html; }
 }
+// Inhalt über der unteren Leiste: der gewählte Tab oder die oberste Unterseite.
+// Eine Unterseite ist ein Eintrag { kind, … } in state.pages. PAGES[kind](page) liefert { title, count, html }.
+// Kopf mit Zurück, Wischen zurück und die alte Scrollposition kommen für alle von hier.
+const PAGES = { list: listView };
+const topPage = () => state.pages[state.pages.length - 1];
+function openPage(page) {
+  if ($sheet.classList.contains('open')) closeSheet();
+  state.pages.push({ ...page, y: document.getElementById('scroll').scrollTop });
+  render();
+  scrollTop();
+  loadPhotos().catch(() => {});
+}
+function closePage() {
+  const page = state.pages.pop();
+  if (!page) return;
+  render();
+  document.getElementById('scroll').scrollTop = page.y;
+}
+function screen(pages = state.pages) {
+  const page = pages[pages.length - 1];
+  const views = { home: homeView, feed: feedView, stats: statsView, profile: profileView };
+  const titles = { home: 'Showed Up', feed: 'Feed', stats: 'Statistik', profile: 'Profil' };
+  const sub = page && PAGES[page.kind](page);
+  const error = state.loadError ? `<div class="card error-card">${esc(state.loadError)}</div>` : '';
+  return `
+    ${api.demo ? '<div class="demo-banner">Demo mit Beispieldaten, gespeichert nur auf diesem Gerät</div>' : ''}
+    ${sub ? `<header class="top sub">
+      <button class="round-btn" data-action="back" aria-label="Zurück">${ICON.prev}</button>
+      <h1 class="top-title">${esc(sub.title)}</h1>
+      <b class="top-count">${sub.count ?? ''}</b>
+    </header>` : `<header class="top">
+      <button class="round-btn" data-action="manual" aria-label="Training nachtragen">${ICON.plus}</button>
+      <div class="top-title">${titles[state.tab]}</div>
+      <button class="round-btn" data-action="refresh" aria-label="Aktualisieren">${ICON.refresh}</button>
+    </header>`}
+    <main class="content ${sub ? 'sub' : `tab-${state.tab}`}">${error}${sub ? sub.html : views[state.tab]()}</main>`;
+}
 const scrollTop = () => { const el = document.getElementById('scroll'); if (el) el.scrollTop = 0; };
 function render() {
   if (!api) { drawPlain(setupView()); return; }
@@ -170,19 +207,10 @@ function render() {
     drawn.delete($app);
     $app.innerHTML = '<div class="scroll" id="scroll"><div id="view"></div></div><nav class="tabbar" id="tabbar"></nav>';
   }
-  const views = { home: homeView, feed: feedView, stats: statsView, profile: profileView };
-  const titles = { home: 'Showed Up', feed: 'Feed', stats: 'Statistik', profile: 'Profil' };
   const uid = state.user.id;
   const active = activeOf(uid);
   const tab = (id, label, icon) => `<button class="${state.tab === id ? 'on' : ''}" data-action="tab" data-tab="${id}" ${state.tab === id ? 'aria-current="page"' : ''}>${icon}<span>${label}</span></button>`;
-  draw(document.getElementById('view'), `
-    ${api.demo ? '<div class="demo-banner">Demo mit Beispieldaten, gespeichert nur auf diesem Gerät</div>' : ''}
-    <header class="top">
-      <button class="round-btn" data-action="manual" aria-label="Training nachtragen">${ICON.plus}</button>
-      <div class="top-title">${titles[state.tab]}</div>
-      <button class="round-btn" data-action="refresh" aria-label="Aktualisieren">${ICON.refresh}</button>
-    </header>
-    <main class="content tab-${state.tab}">${state.loadError ? `<div class="card error-card">${esc(state.loadError)}</div>` : ''}${views[state.tab]()}</main>`);
+  draw(document.getElementById('view'), screen());
   draw(document.getElementById('tabbar'), `
       ${tab('home', 'Home', ICON.home)}${tab('feed', 'Feed', ICON.feed)}
       <button class="tab-start ${active ? 'live' : ''}" data-action="${active ? 'finish' : 'start'}" aria-label="${active ? 'Session beenden' : 'Check-in'}">
@@ -315,13 +343,13 @@ function homeView() {
     ${togetherCard(ws)}`;
 }
 
-// Aktive Tage im laufenden Jahr, daneben die letzten vier Monate mit einem Punkt pro Tag
+// Aktive Tage im laufenden Jahr, darunter die letzten vier Monate mit einem Punkt pro Tag, der aktuelle zuerst
 function monthsCard(uid) {
   const now = new Date();
   const y = now.getFullYear();
   const days = daysOf(uid);
   const count = (from, to) => daysShowed(uid, from, to).size;
-  const rows = [3, 2, 1, 0].map((back) => {
+  const rows = [0, 1, 2, 3].map((back) => {
     const from = new Date(y, now.getMonth() - back, 1);
     const end = new Date(from.getFullYear(), from.getMonth() + 1, 1);
     const dots = nums(addDays(end, -1).getDate()).map((_, i) => {
@@ -329,15 +357,16 @@ function monthsCard(uid) {
       return `<i class="${dayClass(days[dayKey(date)], date)}"></i>`;
     }).join('');
     const name = from.toLocaleDateString('de-DE', { month: 'long' });
-    return `<button class="mrow ${back ? '' : 'cur'}" data-action="stats-at" data-range="month" data-at="${dayKey(from)}" aria-label="${name}, ${count(from, end)} aktive Tage"><span>${name.slice(0, 3)}</span><div>${dots}</div></button>`;
+    const n = count(from, end);
+    return `<button class="mrow" data-action="stats-at" data-range="month" data-at="${dayKey(from)}" aria-label="${name}, ${n} aktive Tage"><span>${name}</span><b>${n}</b><div>${dots}</div></button>`;
   }).join('');
-  const total = count(new Date(y, 0, 1), new Date(y + 1, 0, 1));
-  return `<section class="card months">
-    <button class="year-total" data-action="stats-at" data-range="year" aria-label="${total} aktive Tage ${y}, Statistik öffnen"><strong>${y}</strong><b>${total}</b><span>${total === 1 ? 'aktiver Tag' : 'aktive Tage'}</span></button>
-    <div>${rows}</div>
+  const year = 'data-action="stats-at" data-range="year"';
+  return `${sectionHead(y, year, 'Statistik')}<section class="card months">
+    <button class="metric huge" ${year}><span>Aktive Tage</span><b>${count(new Date(y, 0, 1), new Date(y + 1, 0, 1))}</b></button>
+    ${rows}
   </section>`;
 }
-const sectionHead = (title, attrs) => `<div class="section-head"><h3 class="section">${title}</h3><button class="link" ${attrs}>Alle ansehen</button></div>`;
+const sectionHead = (title, attrs, link = 'Alle ansehen') => `<div class="section-head"><h3 class="section">${title}</h3><button class="link" ${attrs}>${link}</button></div>`;
 
 // Neueste Bilder von euch beiden, Tippen springt zum Beitrag im Feed
 const photoSessions = () => state.sessions.filter((s) => s.ended_at && s.photo_path).slice(0, 6);
@@ -662,7 +691,6 @@ function weeksCard(uid) {
 }
 
 function statsView() {
-  if (state.list) return listView();
   const uid = state.user.id;
   const now = new Date();
   const range = state.statsRange || 'month';
@@ -766,8 +794,7 @@ function spanTitle(from, to) {
   const f = (d) => d.toLocaleDateString('de-DE', { day: 'numeric', month: 'short' });
   return `${f(a)} bis ${f(last)}`;
 }
-function listItems() {
-  const l = state.list;
+function listItems(l) {
   const kmOf = (s) => Number(s.details?.distance_km) || 0;
   const out = state.sessions.filter((s) => s.user_id === state.user.id
     && (s.ended_at || !l.sport) && (!l.sport || s.sport === l.sport)
@@ -779,9 +806,8 @@ function listItems() {
   if (l.by === 'steps') out.sort((a, b) => stepsOf(b) - stepsOf(a));
   return out;
 }
-function listView() {
-  const l = state.list;
-  const items = listItems();
+function listView(l) {
+  const items = listItems(l);
   const title = l.mate ? `Mit ${l.mate}` : l.weekday ? dayDate(`2026-01-0${5 + Number(l.weekday)}`).toLocaleDateString('de-DE', { weekday: 'long' }) : l.sport ? sportById(l.sport).label : l.by === 'time' ? 'Trainingszeit' : l.by === 'km' ? 'Distanz' : l.by === 'steps' ? 'Schritte' : 'Sessions';
   let html = '';
   let month = '';
@@ -801,13 +827,12 @@ function listView() {
         <b>${value}${ICON.down}</b></button>${open ? postCard(s) : ''}</div>`;
   }
   if (items.length) html = l.by ? `<section class="card list">${html}</section>` : `${html}</section>`;
-  return `<div class="list-head"><button class="icon-btn" data-action="list-back" aria-label="Zurück">${ICON.prev}</button>
-      <h1 class="page-title">${esc(title)}</h1><b>${l.by ? items.length : countSessions(items)}</b></div>
-    <div class="seg seg2" role="tablist">
+  html = `<div class="seg seg2" role="tablist">
       <button class="${l.all ? '' : 'on'}" data-action="list-all" data-all="">${esc(spanTitle(l.from, l.to))}</button>
       <button class="${l.all ? 'on' : ''}" data-action="list-all" data-all="1">Alle</button>
     </div>
     ${html || '<div class="empty">Keine Sessions in diesem Zeitraum.</div>'}`;
+  return { title, count: l.by ? items.length : countSessions(items), html };
 }
 
 // Wischen: die Nachbarseiten entstehen erst beim Ziehen und folgen dem Finger
@@ -863,6 +888,58 @@ $app.addEventListener('pointerdown', swipeStart);
 $app.addEventListener('pointermove', swipeMove);
 $app.addEventListener('pointerup', swipeEnd);
 $app.addEventListener('pointercancel', swipeEnd);
+
+// Unterseite nach rechts wischen: zurück. Die vorige Seite liegt darunter und wird beim Ziehen sichtbar.
+let back = null;
+function backStart(e) {
+  if (!topPage() || back || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  if (!e.target.closest('#scroll')) return;
+  // Waagerecht scrollbare Bereiche behalten ihr Wischen, außer der Finger startet am linken Rand
+  if (e.clientX > 28 && e.target.closest('.photos, .pager, input, textarea')) return;
+  back = { el: document.getElementById('scroll'), id: e.pointerId, x: e.clientX, y: e.clientY, at: e.timeStamp, dx: 0, on: false };
+}
+function backMove(e) {
+  if (!back || back.settling || e.pointerId !== back.id) return;
+  const dx = e.clientX - back.x;
+  const dy = Math.abs(e.clientY - back.y);
+  if (!back.on) {
+    if (dx < -8 || (dy > 10 && dy > Math.abs(dx))) { back = null; return; }
+    if (dx < 8) return;
+    back.on = true;
+    back.under = document.createElement('div');
+    back.under.className = 'scroll under';
+    back.under.inert = true;
+    back.under.innerHTML = screen(state.pages.slice(0, -1)).replace(/ id="[^"]*"/g, '');
+    back.el.before(back.under);
+    back.under.scrollTop = topPage().y;
+    back.el.classList.add('dragging');
+    try { back.el.setPointerCapture(e.pointerId); } catch { /* Finger schon weg */ }
+  }
+  back.dx = Math.max(0, dx);
+  back.el.style.transform = `translateX(${back.dx}px)`;
+}
+function backEnd(e) {
+  if (!back || back.settling || e.pointerId !== back.id) return;
+  if (!back.on) { back = null; return; }
+  const { el, under, dx } = back;
+  const fast = dx > 30 && dx / Math.max(1, e.timeStamp - back.at) > 0.35;
+  const go = e.type === 'pointerup' && (fast || dx > el.clientWidth * 0.35);
+  back.settling = true;
+  el.style.transition = 'transform 0.22s cubic-bezier(0.2, 0.8, 0.3, 1)';
+  el.style.transform = `translateX(${go ? 100 : 0}%)`;
+  setTimeout(() => {
+    back = null;
+    if (go && el.isConnected) closePage();
+    el.classList.remove('dragging');
+    el.style.transition = el.style.transform = '';
+    under.remove();
+  }, 230);
+}
+$app.addEventListener('pointerdown', backStart);
+$app.addEventListener('pointermove', backMove);
+$app.addEventListener('pointerup', backEnd);
+$app.addEventListener('pointercancel', backEnd);
+$app.addEventListener('click', (e) => { if (back?.on) { e.preventDefault(); e.stopPropagation(); } }, true);
 
 function profileView() {
   const p = me() || {};
@@ -1306,7 +1383,7 @@ function loadCache() {
 }
 function signedOut() {
   try { localStorage.removeItem(CACHE); } catch { /* egal */ }
-  Object.assign(state, { user: null, profiles: [], sessions: [], reactions: [], comments: [], avatars: {}, photoUrls: {}, photoUrlsAt: 0, tab: 'home', loadError: null, statsAnchor: null, list: null });
+  Object.assign(state, { user: null, profiles: [], sessions: [], reactions: [], comments: [], avatars: {}, photoUrls: {}, photoUrlsAt: 0, tab: 'home', loadError: null, statsAnchor: null, pages: [] });
   state.rev++;
   if ($sheet.classList.contains('open')) closeSheet();
   render();
@@ -1373,7 +1450,7 @@ async function saveAvatar(file) {
 // Foto-Links nur für die Sessions holen, die der Feed gerade zeigt
 async function loadPhotos() {
   if (Date.now() - state.photoUrlsAt > URL_TTL) { state.photoUrls = {}; state.photoUrlsAt = Date.now(); }
-  const open = state.list?.id;
+  const open = topPage()?.id;
   const shown = state.sessions.filter((s) => s.ended_at).filter((s, i) => i < state.feedCount || s.id === open);
   const missing = [...new Set([...Object.values(state.avatars), ...[...photoSessions(), ...shown].map((s) => s.photo_path)].filter((p) => p && !state.photoUrls[p]))];
   if (!missing.length) return;
@@ -1399,25 +1476,18 @@ async function run(fn, okMsg) {
 }
 
 // ---------- Ereignisse ----------
-function openList(list) {
-  if ($sheet.classList.contains('open')) closeSheet();
-  state.list = { ...list, back: state.tab, y: document.getElementById('scroll').scrollTop };
-  state.tab = 'stats';
-  render();
-  scrollTop();
-  loadPhotos().catch(() => {});
-}
+const goTab = (tab) => { state.pages = []; state.tab = tab; };
 async function onAction(el, x) {
   const a = el.dataset.action;
   if (a === 'list') {
     if (swipe) return;
     const { from, to, sport, by, id, all, mate, weekday } = el.dataset;
-    openList({ from, to, sport, by, id, mate, weekday, all: Boolean(all) });
+    openPage({ kind: 'list', from, to, sport, by, id, mate, weekday, all: Boolean(all) });
     return;
   }
-  if (a === 'list-open') { state.list.id = state.list.id === el.dataset.id ? null : el.dataset.id; render(); await run(loadPhotos); return; }
-  if (a === 'list-all') { state.list.all = Boolean(el.dataset.all); state.list.id = null; render(); scrollTop(); return; }
-  if (a === 'list-back') { const { y, back } = state.list; state.list = null; state.tab = back; render(); document.getElementById('scroll').scrollTop = y; return; }
+  if (a === 'list-open') { const l = topPage(); l.id = l.id === el.dataset.id ? null : el.dataset.id; render(); await run(loadPhotos); return; }
+  if (a === 'list-all') { Object.assign(topPage(), { all: Boolean(el.dataset.all), id: null }); render(); scrollTop(); return; }
+  if (a === 'back') { if (!back) closePage(); return; }
   if (a === 'records') { recordsSheet(el.dataset.kind); return; }
   if (a === 'recap') { openRecap(Number(el.dataset.year)); return; }
   if (a === 'recap-go') { recapGo(Number(el.dataset.d)); return; }
@@ -1432,7 +1502,7 @@ async function onAction(el, x) {
     settle(dir);
     return;
   }
-  if (a === 'tab') { state.list = null; state.tab = el.dataset.tab; render(); scrollTop(); return; }
+  if (a === 'tab') { goTab(el.dataset.tab); render(); scrollTop(); return; }
   if (a === 'refresh') { el.classList.add('spin'); await refresh(); el.classList.remove('spin'); return; }
   if (a === 'logout') {
     await api.logout();
@@ -1445,7 +1515,7 @@ async function onAction(el, x) {
     await run(async () => {
       el.classList.add('on');
       const row = await api.startSession(state.user.id, el.dataset.sport);
-      closeSheet(); state.tab = 'home'; putSession(row); scrollTop();
+      closeSheet(); goTab('home'); putSession(row); scrollTop();
     }, 'Timer läuft. Gutes Training!');
     return;
   }
@@ -1488,7 +1558,7 @@ async function onAction(el, x) {
     const { id } = el.dataset;
     const at = state.sessions.filter((s) => s.ended_at).findIndex((s) => s.id === id);
     state.feedCount = Math.max(state.feedCount, at + 10);
-    state.tab = 'feed';
+    goTab('feed');
     render();
     scrollTop();
     const post = document.getElementById(`post-${id}`);
@@ -1502,7 +1572,8 @@ async function onAction(el, x) {
   if (a === 'stats-at') { // Woche, Monat oder Jahr in der Statistik öffnen
     if (swipe) return;
     if ($sheet.classList.contains('open')) closeSheet();
-    Object.assign(state, { list: null, tab: 'stats', statsRange: el.dataset.range, statsAnchor: el.dataset.at ? dayDate(el.dataset.at) : null });
+    goTab('stats');
+    Object.assign(state, { statsRange: el.dataset.range, statsAnchor: el.dataset.at ? dayDate(el.dataset.at) : null });
     render();
     scrollTop();
     return;
@@ -1560,7 +1631,7 @@ async function onSubmit(formEl) {
     await run(async () => {
       const id = await api.login(f.get('email').trim().toLowerCase(), f.get('password'));
       state.user = { id };
-      state.tab = 'home';
+      goTab('home');
       await refresh();
     });
     return;
