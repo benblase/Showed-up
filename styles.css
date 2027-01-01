@@ -1,6 +1,6 @@
 /* Showed Up · Tanne, Limette, Weiß
    Tanne (--accent) für Aktivität und Aktionen, Limette (--pop) nur als Glanzpunkt. Alle Farben stehen hier oben. */
-@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=43) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=44) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
 :root {
   --bg: #f4f4f2;
   --surface: #ffffff;
@@ -413,7 +413,9 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
 .photo-btns .btn.primary { color: #fff; }
 .photo-filled { position: relative; }
 .photo-preview { display: block; width: 100%; aspect-ratio: 4 / 5; max-height: 52dvh; object-fit: cover; border-radius: var(--radius); }
-.photo-change { position: absolute; right: 10px; bottom: 10px; margin: 0; background: rgba(255, 255, 255, 0.94); color: var(--ink); font-size: 0.86rem; padding: 8px 12px; border-radius: 999px; }
+.photo-tools { position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; justify-content: space-between; }
+.photo-tools > * { margin: 0; border: 0; background: rgba(255, 255, 255, 0.94); color: var(--ink); font: inherit; font-size: 0.86rem; font-weight: 600; line-height: 1.4; padding: 8px 12px; border-radius: 999px; }
+.photo-tools .danger { color: var(--danger); }
 /* Überschriften im Check-in-Formular: alle gleich, größer als der Text in den Knöpfen */
 #form-rest > label, #form-rest .field-label, .photo-title { font-family: var(--display); font-size: 1.2rem; font-weight: 800; color: var(--ink); }
 #form-rest > label { margin-bottom: 18px; }
@@ -448,14 +450,13 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
 .sport-tile em.on { background: var(--accent); color: #fff; }
 .sport-tile em svg { width: 13px; height: 13px; display: block; }
 /* Auswahl der Sportart: Abschnitte mit gleichem Abstand, Gruppen als eine Liste */
+.pick-search { display: block; margin-bottom: 24px; }
 .pick-part + .pick-part { margin-top: 28px; }
 .pick-part .field-head { margin: 0; }
 .pick-part .field-head, .pick-part > .field-label { min-height: 28px; margin-bottom: 12px; }
 .pick-part .field-label { font-family: var(--display); font-size: 1.2rem; font-weight: 800; line-height: 28px; color: var(--ink); margin-top: 0; }
 .pick-part .field-head .link { padding: 8px 0; margin: -8px 0; }
 .pick-part .sport-grid { margin: 0; }
-.pick-empty { margin: 0; color: var(--ink-2); }
-.sport-tile.add { background: none; color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent-light); }
 .sport-groups { background: var(--surface); border-radius: 18px; overflow: hidden; margin-bottom: 18px; }
 .sport-groups > div + div { border-top: 1px solid var(--line); }
 .sport-groups .sport-grid { padding: 2px 12px 14px; gap: 8px; }

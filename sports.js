@@ -98,9 +98,9 @@ export const SPORT_GROUPS = [
 ];
 export const SPORTS = SPORT_GROUPS.flatMap((g) => g.sports.map((s) => ({ ...s, group: g.id })));
 
-// Favoriten (profiles.favorites): Sport-ids in Reihenfolge, null = nichts gewählt. Vorschläge werden nie von selbst zu Favoriten.
-export const SUGGESTED_SPORTS = ['gym', 'run', 'bike', 'mobility', 'padel', 'swim'];
-export const DEFAULT_FAVORITES = SUGGESTED_SPORTS; // alter Name, bis das Onboarding umgestellt ist
+// Favoriten (profiles.favorites): Sport-ids in Reihenfolge, null = nichts selbst gewählt.
+// Dann gelten die meistgenutzten Sportarten der Person, aufgefüllt mit diesen gängigen.
+export const DEFAULT_FAVORITES = ['gym', 'run', 'bike', 'swim', 'yoga', 'walk'];
 export const MAX_FAVORITES = 12; // wie die Prüfregel favorites_shape in der Datenbank
 
 export const MIN_STEPS = 20000; // ab hier zählt der Tag, zugleich Voreinstellung im Scroll-Rad
@@ -112,3 +112,24 @@ const OPEN = { id: 'open', label: 'Sportart offen', fields: [] };
 const BY_ID = new Map(SPORTS.map((s) => [s.id, s]));
 export const sportById = (id) => BY_ID.get(id) || OPEN;
 export const sportName = (id) => sportById(id).label;
+
+// Suche: Name zuerst, dann andere Namen, dann die Gruppe („Schläger“ zeigt alle Schlägersportarten)
+const ALIASES = {
+  gym: 'Gym Krafttraining Kraftsport Gewichte Bodybuilding Workout McFit', indoorbike: 'Spinning Cycling Ergometer Heimtrainer Peloton', treadmill: 'Treadmill Laufen', elliptical: 'Ellipsentrainer Stepper',
+  ergometer: 'Rudermaschine Rower Rudern', stairmaster: 'Treppe Treppensteigen Stepper', hiit: 'Intervall Zirkeltraining Bootcamp Tabata Kurs', functional: 'Kettlebell Zirkeltraining Hyrox', crossfit: 'Hyrox WOD',
+  calisthenics: 'Klimmzüge Liegestütze Eigengewicht', jumprope: 'Springseil', run: 'Laufen Rennen Running Jogging Dauerlauf Marathon', trail: 'Geländelauf Berglauf Laufen', walk: 'Spazieren Spaziergang Walking', hike: 'Hiking Bergsteigen Trekking',
+  steps: 'Schrittzähler 20000', bike: 'Radfahren Rad Cycling', roadbike: 'Radfahren Gravel', mtb: 'MTB Radfahren Downhill', ebike: 'Elektrorad Pedelec', mobility: 'Beweglichkeit Faszien Blackroll', pilates: 'Reformer', stretch: 'Stretching',
+  padel: 'Paddle', tabletennis: 'Ping Pong', badminton: 'Federball', soccer: 'Soccer Fussball Kicken', football: 'American', beachvolleyball: 'Beach', hockey: 'Feldhockey', swim: 'Bahnen Kraulen', surf: 'Wellenreiten Surfing',
+  sup: 'SUP Paddeln', kitesurf: 'Kiten Kitesurfing', wakeboard: 'Wasserski', kayak: 'Kanu Paddeln', diving: 'Schnorcheln', snow: 'Skifahren Alpin', snowboard: 'Snowboarden', crosscountry: 'Skilanglauf', skitour: 'Tourengehen', iceskate: 'Eislaufen', sled: 'Schlitten',
+  box: 'Boxing', kickbox: 'Muay Thai Thaiboxen', mma: 'Mixed Martial Arts Grappling', karate: 'Taekwondo', judo: 'Jiu Jitsu BJJ Ringen', climb: 'Climbing', boulder: 'Klettern Bouldering', dance: 'Dance Zumba Ballett', gymnastics: 'Gymnastik', riding: 'Pferd',
+  skateboard: 'Skaten', inline: 'Rollschuh Skaten Inliner',
+};
+const plain = (t) => t.toLowerCase().replaceAll('ß', 'ss').normalize('NFD').replace(/[^a-z0-9 ]/g, '');
+const INDEX = SPORT_GROUPS.flatMap((g) => g.sports.map((s) => [s.id, plain(s.label), plain(ALIASES[s.id] || ''), plain(g.label)]));
+export function searchSports(text) {
+  const q = plain(text).trim();
+  if (!q) return [];
+  const starts = (t) => t.startsWith(q) || t.includes(` ${q}`);
+  const rank = ([, label, alias, group]) => [starts(label), alias.startsWith(q), starts(alias), label.includes(q), starts(group)].indexOf(true);
+  return INDEX.map((x) => [rank(x), x[0]]).filter(([n]) => n >= 0).sort((a, b) => a[0] - b[0]).map(([, id]) => sportById(id));
+}
