@@ -186,6 +186,15 @@ button.metric:active, .flame:active { opacity: 0.55; }
 .mrow:active { opacity: 0.55; }
 .mrow > span, .mrow > b { font-weight: 700; font-size: 0.95rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .mrow > div { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(16, 12px); justify-content: space-between; gap: 7px 0; }
+.mrow > b { display: flex; align-items: center; gap: 6px; }
+.mrow > b svg { width: 14px; height: 14px; color: var(--muted); }
+.months-more { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; margin-bottom: -12px; border: 0; background: none; padding: 0; font-size: 0.86rem; font-weight: 500; color: var(--muted); text-align: left; }
+.months-more:active { opacity: 0.55; }
+.months-more svg { width: 14px; height: 14px; transition: transform 0.3s; }
+.months-more[aria-expanded=true] svg { transform: rotate(180deg); }
+.months-old { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows 0.3s cubic-bezier(0.2, 0.8, 0.3, 1), visibility 0.3s; }
+.months-old > div { display: grid; gap: 4px; min-height: 0; overflow: hidden; }
+.months-more[aria-expanded=true] + .months-old { grid-template-rows: 1fr; visibility: visible; }
 .mrow i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--ring); }
 .wdots i { width: 10px; height: 10px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--ring); }
 .mrow i.active { background: var(--bar); box-shadow: none; }
