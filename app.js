@@ -1,13 +1,13 @@
-import { createSupabaseApi } from './api.js?v=54';
-import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=54';
-import { ICON, sportIcon } from './icons.js?v=54';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=54';
-import { STATUS, goalChart, goalTrack, nextStop, outlook, suggest, yearSoFar } from './goal.js?v=54';
-import { createPhotos } from './photos.js?v=54';
-import { createChallenges } from './challenges.js?v=54';
-import { glide, leave, pop, slide } from './motion.js?v=54';
+import { createSupabaseApi } from './api.js?v=55';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=55';
+import { ICON, sportIcon } from './icons.js?v=55';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=55';
+import { STATUS, goalChart, goalTrack, nextStop, outlook, suggest, yearSoFar } from './goal.js?v=55';
+import { createPhotos } from './photos.js?v=55';
+import { createChallenges } from './challenges.js?v=55';
+import { glide, leave, pop, slide } from './motion.js?v=55';
 
-const VERSION = '1.27.0';
+const VERSION = '1.29.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -78,6 +78,9 @@ function dayLabel(key) {
   const [y, m, d] = key.split('-').map(Number);
   return fmtDate(new Date(y, m - 1, d), { weekday: 'long', day: 'numeric', month: 'long' });
 }
+
+// Mit Jahr, wenn es nicht das laufende ist
+const dayLabelYear = (key) => (key.slice(0, 4) === String(new Date().getFullYear()) || dayLabel(key) === 'Gestern' ? dayLabel(key) : fmtDate(dayDate(key), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }));
 
 function toast(msg, isError = false) {
   $toast.textContent = msg;
@@ -287,7 +290,7 @@ function paint(tab, pages) {
   }
   drawStage(el.firstElementChild, screen(pages, tab));
   const feed = el.querySelector('.feed');
-  if (feed) drawFeed(feed);
+  if (feed) drawFeed(feed, pages[pages.length - 1] || state);
   return el;
 }
 function showStage(el) {
@@ -682,32 +685,37 @@ function crewCard(ws) {
   return `<h3 class="section">Deine Crew</h3>${sorted.filter((p) => activeOf(p.id)).map(liveBanner).join('')}${resting ? `<section class="card list crew">${resting}</section>` : ''}`;
 }
 
-// Feed: Fotos von allen, neueste zuerst. Die Karten setzt drawFeed einzeln ein
+// Feed: Fotos von allen, neueste zuerst. Die Karten setzt drawFeed einzeln ein.
+// Denselben Feed gibt es hinter jeder Zahl der Statistik, dort nur mit den passenden Trainings einer Person.
+// at: wo steht, was er zeigt und wie weit er schon reicht (feedCount): state für den Tab, sonst die Unterseite 'list'
 const feedView = () => '<div class="feed"></div>';
 const endedSessions = indexed((sessions) => sessions.filter((s) => s.ended_at));
-function feedItems(from = 0) {
-  const ended = endedSessions(state.sessions);
+const feedSessions = (at) => (at === state ? endedSessions(state.sessions) : listItems(at).filter((s) => s.ended_at));
+function feedItems(at, ended, from = 0) {
   const items = [];
-  const live = from ? '' : livePills();
+  const live = from ? '' : at === state ? livePills() : listItems(at).some((s) => !s.ended_at) ? liveBanner(state.profiles.find((p) => p.id === at.uid)) : '';
   if (live) items.push(['live', `<div>${live}</div>`]);
-  if (!ended.length) items.push(['empty', '<div class="empty">Noch keine Sessions.</div>']);
+  if (!ended.length && !(live && at !== state)) items.push(['empty', `<div class="empty">${at === state ? 'Noch keine Sessions.' : 'Keine Sessions in diesem Zeitraum.'}</div>`]);
   let lastDay = from ? whenOf(ended[from - 1]).day : '';
-  for (const s of ended.slice(from, state.feedCount)) {
+  for (const s of ended.slice(from, at.feedCount)) {
     const k = whenOf(s).day;
-    if (k !== lastDay) { items.push([k, `<h3 class="day-head">${dayLabel(k)}</h3>`]); lastDay = k; }
+    // Nach Dauer, Distanz oder Schritten sortiert kann ein Tag mehrmals vorkommen: dann trägt jede Karte ihr Datum
+    if (k !== lastDay || at.by) { items.push([at.by ? `${k} ${s.id}` : k, `<h3 class="day-head">${at === state ? dayLabel(k) : dayLabelYear(k)}</h3>`]); lastDay = k; }
     items.push([s.id, postCard(s)]);
   }
-  if (ended.length > state.feedCount) items.push(['more', '<div class="feed-end"></div>']);
+  if (ended.length > at.feedCount) items.push(['more', '<div class="feed-end"></div>']);
   return items;
 }
 // Nur neue und geänderte Karten anfassen, alle anderen bleiben samt Foto stehen
 const feedCards = new WeakMap(); // Feed -> Map(Schlüssel -> { html, el })
-function drawFeed(box) {
+const feedAt = new WeakMap(); // Feed -> state oder Unterseite, siehe feedItems
+function drawFeed(box, page) {
+  feedAt.set(box, page);
   const old = feedCards.get(box) || new Map();
   const cards = new Map();
   let at = box.firstElementChild;
   const fresh = document.createElement('template');
-  for (const [key, html] of feedItems()) {
+  for (const [key, html] of feedItems(page, feedSessions(page))) {
     let card = old.get(key);
     if (!card) {
       fresh.innerHTML = html;
@@ -732,34 +740,43 @@ function drawFeed(box) {
   if (more) watchMore(more.el);
 }
 // Ältere Karten kommen von selbst dazu, bevor das Ende in Sicht ist
-let moreWatcher = null;
+const moreWatchers = new WeakMap(); // Scrollbereich -> Beobachter
 function watchMore(end) {
   const root = end.closest('.scroll');
-  if (moreWatcher?.root !== root) {
-    moreWatcher?.disconnect();
-    moreWatcher = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) feedMore(); }, { root, rootMargin: `${FEED_AHEAD}px 0px` });
+  if (!moreWatchers.has(root)) {
+    moreWatchers.set(root, new IntersectionObserver((entries) => {
+      const near = entries.findLast((e) => e.isIntersecting && e.target.isConnected);
+      if (near && !root.classList.contains('off')) feedMore(near.target.closest('.feed'));
+    }, { root, rootMargin: `${FEED_AHEAD}px 0px` }));
   }
-  moreWatcher.unobserve(end); // neu ansetzen, damit es sich auch meldet, wenn das Ende noch in der Nähe ist
-  moreWatcher.observe(end);
+  const watcher = moreWatchers.get(root);
+  watcher.unobserve(end); // neu ansetzen, damit es sich auch meldet, wenn das Ende noch in der Nähe ist
+  watcher.observe(end);
 }
-function feedMore() {
-  const box = stage()?.querySelector('.feed');
-  const cards = box && feedCards.get(box);
+function feedMore(box) {
+  const cards = feedCards.get(box);
   const more = cards?.get('more');
   if (!more) return;
-  const from = state.feedCount;
-  state.feedCount += FEED_MORE;
+  const at = feedAt.get(box);
+  const from = at.feedCount;
+  at.feedCount += FEED_MORE;
+  const ended = feedSessions(at);
   const fresh = document.createElement('template');
-  const items = feedItems(from).filter(([key]) => key !== 'more');
+  const items = feedItems(at, ended, from).filter(([key]) => key !== 'more');
   fresh.innerHTML = items.map(([, html]) => html).join('');
   photos.fill(fresh.content, box);
   const els = [...fresh.content.children];
   more.el.before(fresh.content);
   cards.delete('more');
   items.forEach(([key, html], i) => cards.set(key, { html, el: els[i] }));
-  if (endedSessions(state.sessions).length > state.feedCount) { cards.set('more', more); watchMore(more.el); } else more.el.remove();
+  if (ended.length > at.feedCount) { cards.set('more', more); watchMore(more.el); } else more.el.remove();
 }
-// Karte einer Session, im Feed und in den Listen der Statistik
+// Zu einem Beitrag springen. Der erste steht schon oben
+function scrollToPost(id) {
+  const post = stage().querySelector(`#post-${CSS.escape(id)}`);
+  if (post && post !== stage().querySelector('.post')) stage().scrollTop = post.offsetTop - stage().querySelector('.top').offsetHeight - 8;
+}
+// Karte einer Session, im Feed und hinter den Zahlen der Statistik
 function postCard(s) {
   const uid = state.user.id;
   const d = s.details || {};
@@ -1141,8 +1158,8 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeSheet();
 });
 
-// Liste hinter einer Zahl der Statistik: { from, to, sport, by, id, all }, Tage als 'JJJJ-MM-TT', to ausschließlich.
-// all = über alle Zeiträume, id = aufgeklappte Session
+// Feed hinter einer Zahl der Statistik: { uid, from, to, sport, by, all, feedCount }, Tage als 'JJJJ-MM-TT', to ausschließlich.
+// uid = wessen Trainings, all = über alle Zeiträume
 const dayDate = (key) => { const [y, m, d] = key.split('-').map(Number); return new Date(y, m - 1, d); };
 function spanTitle(from, to) {
   const a = dayDate(from);
@@ -1157,7 +1174,7 @@ function spanTitle(from, to) {
 }
 function listItems(l) {
   const kmOf = (s) => Number(s.details?.distance_km) || 0;
-  const out = state.sessions.filter((s) => s.user_id === who()
+  const out = state.sessions.filter((s) => s.user_id === l.uid
     && (s.ended_at || !l.sport) && (!l.sport || s.sport === l.sport)
     && (l.all || (whenOf(s).day >= l.from && whenOf(s).day < l.to))
     && (!l.mate || peopleOf(s).includes(l.mate)) && (!l.weekday || (new Date(s.started_at).getDay() + 6) % 7 === Number(l.weekday))
@@ -1170,29 +1187,11 @@ function listItems(l) {
 function listView(l) {
   const items = listItems(l);
   const title = l.mate ? `Mit ${l.mate}` : l.weekday ? fmtDate(dayDate(`2026-01-0${5 + Number(l.weekday)}`), { weekday: 'long' }) : l.sport ? sportById(l.sport).label : l.by === 'time' ? 'Trainingszeit' : l.by === 'km' ? 'Distanz' : l.by === 'steps' ? 'Schritte' : 'Sessions';
-  let html = '';
-  let month = '';
-  for (const s of items) {
-    const at = new Date(s.started_at);
-    const m = fmtDate(at, { month: 'long', year: 'numeric' });
-    if (!l.by && m !== month) { html += `${month ? '</section>' : ''}<h3 class="day-head">${m}</h3><section class="card list">`; month = m; }
-    const mins = minutesOf(s);
-    const km = Number(s.details?.distance_km) || 0;
-    const steps = stepsOf(s);
-    const value = !s.ended_at ? 'läuft' : l.by === 'steps' ? fmtSteps(steps) : l.by === 'km' || (km && !mins) ? fmtKm(km) : mins ? fmtDur(mins) : steps ? fmtSteps(steps) : '';
-    const day = fmtDate(at, { weekday: 'short', day: 'numeric', month: 'long', ...(l.by && l.all ? { year: 'numeric' } : {}) });
-    const tags = [s.details?.title, ...catTags(s)].filter(Boolean).join(' · ');
-    const open = l.id === s.id;
-    html += `<div class="srow"><button class="row" data-action="list-open" data-id="${s.id}" aria-expanded="${open}">
-        <span class="tname"><i class="sicon">${sportIcon(s.sport)}</i><span>${l.sport ? day : esc(sportById(s.sport).label)}<small>${l.sport ? esc(tags) : day}</small></span></span>
-        <b>${value}${ICON.down}</b></button>${open ? postCard(s) : ''}</div>`;
-  }
-  if (items.length) html = l.by ? `<section class="card list">${html}</section>` : `${html}</section>`;
-  html = `<div class="seg seg2" role="tablist">
+  const html = `<div class="seg seg2" role="tablist">
       <button class="${l.all ? '' : 'on'}" data-action="list-all" data-all="">${esc(spanTitle(l.from, l.to))}</button>
       <button class="${l.all ? 'on' : ''}" data-action="list-all" data-all="1">Alle</button>
     </div>
-    ${html || '<div class="empty">Keine Sessions in diesem Zeitraum.</div>'}`;
+    ${feedView()}`;
   return { title, count: l.by ? items.length : countSessions(items), html };
 }
 
@@ -2161,7 +2160,8 @@ async function onAction(el, x) {
   if (a === 'list') {
     if (swipe) return;
     const { from, to, sport, by, id, all, mate, weekday } = el.dataset;
-    openPage({ kind: 'list', from, to, sport, by, id, mate, weekday, all: Boolean(all) });
+    openPage({ kind: 'list', uid: who(), from, to, sport, by, mate, weekday, all: Boolean(all), feedCount: FEED_FIRST });
+    if (id) scrollToPost(id);
     return;
   }
   if (a === 'person') {
@@ -2198,8 +2198,7 @@ async function onAction(el, x) {
     return;
   }
   if (a === 'auth-mode') { state.signup = !state.signup; render(); return; }
-  if (a === 'list-open') { const l = topPage(); l.id = l.id === el.dataset.id ? null : el.dataset.id; render(); return; }
-  if (a === 'list-all') { Object.assign(topPage(), { all: Boolean(el.dataset.all), id: null }); slide(segOn, render); scrollTop(); return; }
+  if (a === 'list-all') { Object.assign(topPage(), { all: Boolean(el.dataset.all), feedCount: FEED_FIRST }); slide(segOn, render); scrollTop(); return; }
   if (a === 'back') { if (!back) closePage(); return; }
   if (a === 'records') { recordsSheet(el.dataset.kind); return; }
   if (a === 'recap') { openRecap(Number(el.dataset.year)); return; }
@@ -2291,8 +2290,7 @@ async function onAction(el, x) {
     state.feedCount = Math.max(state.feedCount, at + FEED_FIRST);
     render();
     scrollTop();
-    const post = stage().querySelector(`#post-${CSS.escape(id)}`);
-    if (post) stage().scrollTop = post.offsetTop - stage().querySelector('.top').offsetHeight - 8;
+    scrollToPost(id);
     return;
   }
   if (a === 'finish') { sessionSheet('finish'); return; }

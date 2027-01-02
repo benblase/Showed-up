@@ -1,6 +1,6 @@
 /* Showed Up · Tanne, Limette, Weiß
    Tanne (--accent) für Aktivität und Aktionen, Limette (--pop) nur als Glanzpunkt. Alle Farben stehen hier oben. */
-@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=54) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=55) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
 :root {
   --bg: #f4f4f2;
   --surface: #ffffff;
@@ -277,7 +277,6 @@ button.metric:active, .flame:active { opacity: 0.55; }
 .day-head { font-size: 0.95rem; font-weight: 700; color: var(--ink-2); margin: 20px 4px 10px; }
 .post { background: var(--surface); overflow: hidden; margin: 0 -16px 10px; contain: content; }
 .feed-end { height: 1px; }
-.list .post { margin: 0 0 12px; }
 .tab-feed { padding-top: 4px; }
 .tab-feed .live-banner { margin-top: 12px; }
 .post-round { display: grid; justify-items: end; flex: none; line-height: 1.25; }
@@ -346,17 +345,13 @@ header + .post-body { padding-top: 0; }
 .tname { display: flex; align-items: center; gap: 10px; font-weight: 600; }
 
 button.row { width: 100%; border: 0; background: none; text-align: left; }
-.row + button.row, .srow + .srow { border-top: 1px solid var(--line); }
+.row + button.row { border-top: 1px solid var(--line); }
 button.row:active { opacity: 0.55; }
 .row b svg { width: 16px; height: 16px; color: var(--muted); }
 .row b svg { margin-left: 6px; vertical-align: -2px; }
 .seg2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .row > .tname { display: flex; }
 .row .tname > span { display: grid; }
-.srow .row b svg { transition: transform 0.2s; }
-.srow .row[aria-expanded="true"] b svg { transform: rotate(180deg); }
-.srow .post { box-shadow: none; border-radius: 16px; background: var(--surface-2); }
-.srow .post .sicon { background: var(--surface); }
 
 /* Profil */
 .me { display: grid; justify-items: center; gap: 10px; padding: 12px 0 20px; }
@@ -614,7 +609,6 @@ div.rc-row { pointer-events: none; }
 .react.add { color: var(--ink-2); }
 .react.add svg { width: 21px; height: 21px; }
 .react:active { opacity: 0.55; }
-.list .react:not(.on) { background: var(--surface); }
 .social-comments { display: grid; gap: 5px; width: 100%; margin-top: 8px; padding: 6px 0 0; border: 0; background: none; text-align: left; font-size: 0.95rem; line-height: 1.35; }
 .social-comments span { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .social-comments .more { color: var(--muted); font-weight: 600; }
