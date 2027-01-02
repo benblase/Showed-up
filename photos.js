@@ -7,10 +7,15 @@ const AT_ONCE = 4; // wenige gleichzeitig, damit das nächste Foto die Leitung n
 // So viele Pixel um das Blickfeld herum liegen die Fotos bereit: nach unten gut sechs Beiträge, nach oben zwei bis drei
 const BELOW = 4500;
 const ABOVE = 1800;
+// Kacheln (data-thumb): kleine Kopien, damit Hunderte Fotos auf einer Seite den Arbeitsspeicher nicht füllen
+const TILE_AHEAD = 900;
+const TILE_SIZE = 360;
+const TILES = 400; // so viele Kacheln bleiben griffbereit, je rund 20 KB
 
 // sign(pfade) liefert { Pfad: Adresse }, die Adressen gelten 24 Stunden
 export function createPhotos(sign) {
   const urls = new Map(); // Pfad -> Adresse im Arbeitsspeicher, zuletzt benutzte hinten
+  const thumbs = new Map(); // Pfad -> Adresse der kleinen Kopie
   const loading = new Map();
   const links = new Map();
   const near = new Set(); // Bilder in der Nähe des Blickfelds
@@ -101,6 +106,44 @@ export function createPhotos(sign) {
     return loading.get(path);
   }
 
+  // Kleine Kopien entstehen nacheinander, damit das Scrollen flüssig bleibt
+  let making = Promise.resolve();
+  async function thumb(path, needed, el) {
+    const full = await get(path, needed, el);
+    if (!full) return null;
+    const mine = round;
+    const made = making.then(async () => {
+      if (thumbs.has(path)) return thumbs.get(path);
+      if (needed && !needed()) return null;
+      const img = new Image();
+      img.src = urls.get(path) || full;
+      await img.decode();
+      const side = Math.min(img.naturalWidth, img.naturalHeight);
+      const c = document.createElement('canvas');
+      c.width = c.height = Math.min(TILE_SIZE, side);
+      c.getContext('2d').drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, c.width, c.height);
+      const blob = await new Promise((res) => { c.toBlob(res, 'image/jpeg', 0.8); });
+      if (!blob || mine !== round || gone.has(path)) return null;
+      const url = URL.createObjectURL(blob);
+      thumbs.set(path, url);
+      if (thumbs.size > TILES) {
+        const used = new Set([...document.querySelectorAll('[data-thumb] > img')].map((i) => i.src));
+        for (const [p, u] of thumbs) {
+          if (thumbs.size <= TILES) break;
+          if (p !== path && !used.has(u)) dropThumb(p);
+        }
+      }
+      return url;
+    }).catch(() => null);
+    making = made;
+    return made;
+  }
+  function dropThumb(path) {
+    if (thumbs.has(path)) URL.revokeObjectURL(thumbs.get(path));
+    thumbs.delete(path);
+  }
+
+  const isTile = (el) => 'thumb' in el.dataset;
   const filled = (el) => Boolean(el.firstElementChild);
   function set(el, url) {
     const img = new Image();
@@ -111,29 +154,36 @@ export function createPhotos(sign) {
   }
   function show(el, needed) {
     const path = el.dataset.photo;
-    const url = get(path, needed, el);
+    const url = isTile(el) ? thumbs.get(path) || thumb(path, needed, el) : get(path, needed, el);
     if (typeof url === 'string') { set(el, url); return; }
     url.then((u) => { if (u && !filled(el) && (!needed || needed())) set(el, u); });
   }
 
-  const watchers = new WeakMap(); // Scrollbereich -> Beobachter
-  function watcher(scroll) {
-    if (!watchers.has(scroll)) watchers.set(scroll, new IntersectionObserver((entries, io) => {
+  const watchers = [new WeakMap(), new WeakMap()]; // Scrollbereich -> Beobachter, einer für große Fotos, einer für Kacheln
+  function watcher(scroll, tile) {
+    const all = watchers[Number(tile)];
+    if (!all.has(scroll)) all.set(scroll, new IntersectionObserver((entries, io) => {
       if (scroll.classList.contains('off')) return; // ausgeblendeter Tab: nichts anfassen, wake() setzt neu an
       for (const { target: el, isIntersecting } of entries) {
-        if (isIntersecting) { near.add(el); if (!filled(el)) show(el, () => near.has(el)); continue; }
+        if (isIntersecting) {
+          near.add(el);
+          if (!filled(el)) show(el, () => near.has(el));
+          if (tile && !filled(el)) soon.add(el.dataset.photo); // Adressen aller nahen Kacheln in einem Aufruf
+          continue;
+        }
         near.delete(el);
         if (el.isConnected) el.replaceChildren(); // weit weg: Arbeitsspeicher freigeben
         else io.unobserve(el);
       }
-    }, { root: scroll, rootMargin: `${ABOVE}px 0px ${BELOW}px` }));
-    return watchers.get(scroll);
+    }, { root: scroll, rootMargin: tile ? `${TILE_AHEAD}px 0px` : `${ABOVE}px 0px ${BELOW}px` }));
+    return all.get(scroll);
   }
   function watch(el, box) {
     const scroll = (box || el).closest('.scroll');
     if (!scroll || near.has(el)) { show(el); return; }
-    if (urls.has(el.dataset.photo)) show(el); else soon.add(el.dataset.photo);
-    watcher(scroll).observe(el);
+    const tile = isTile(el);
+    if ((tile ? thumbs : urls).has(el.dataset.photo)) show(el); else if (!tile) soon.add(el.dataset.photo);
+    watcher(scroll, tile).observe(el);
   }
 
   // Räumt iOS die Bilder im Hintergrund aus dem Arbeitsspeicher, noch einmal vom Gerät holen
@@ -142,6 +192,7 @@ export function createPhotos(sign) {
     if (!el || el.dataset.retried) return;
     el.dataset.retried = '1';
     if (urls.get(el.dataset.photo) === e.target.src) urls.delete(el.dataset.photo);
+    if (thumbs.get(el.dataset.photo) === e.target.src) dropThumb(el.dataset.photo);
     el.replaceChildren();
     show(el);
   }, true);
@@ -157,8 +208,7 @@ export function createPhotos(sign) {
     },
     // Ein Tab wird wieder sichtbar: neu prüfen, welche Bilder gebraucht werden
     wake(scroll) {
-      const io = watcher(scroll);
-      for (const x of scroll.querySelectorAll('[data-lazy]')) { io.unobserve(x); io.observe(x); }
+      for (const x of scroll.querySelectorAll('[data-lazy]')) { const io = watcher(scroll, isTile(x)); io.unobserve(x); io.observe(x); }
     },
     get, // Adresse, wenn das Bild bereitliegt, sonst ein Versprechen darauf
     async prefetch(paths) { for (const p of paths) await get(p); },
@@ -173,6 +223,7 @@ export function createPhotos(sign) {
       gone.add(path);
       const url = urls.get(path);
       urls.delete(path);
+      dropThumb(path);
       links.delete(path);
       soon.delete(path);
       if (url?.startsWith('blob:')) URL.revokeObjectURL(url);
@@ -182,6 +233,7 @@ export function createPhotos(sign) {
     async prune(paths) {
       const valid = new Set(paths.map(key));
       for (const [p, u] of urls) if (!valid.has(key(p))) { urls.delete(p); URL.revokeObjectURL(u); }
+      for (const p of [...thumbs.keys()]) if (!valid.has(key(p))) dropThumb(p);
       const c = await store();
       for (const req of (await c?.keys()) || []) if (!valid.has(req.url)) await c.delete(req);
     },
@@ -189,6 +241,7 @@ export function createPhotos(sign) {
       round++;
       for (const u of urls.values()) URL.revokeObjectURL(u);
       urls.clear();
+      for (const p of [...thumbs.keys()]) dropThumb(p);
       links.clear();
       soon.clear();
       try { await window.caches?.delete(STORE); } catch { /* egal */ }

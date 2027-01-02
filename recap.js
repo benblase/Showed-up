@@ -1,8 +1,8 @@
 // Jahresrückblick zum Durchtippen und die Rekorde, die aus aktiven Tagen entstehen.
 // Gerechnet wird nur mit dem, was app.js übergibt: Tage als 'JJJJ-MM-TT',
 // Trainings als { day, sport, mins, key, joint } (key = zusammengelegte Session, joint = mit der anderen Person).
-import { ICON, sportIcon } from './icons.js?v=43';
-import { sportName } from './sports.js?v=43';
+import { ICON, sportIcon } from './icons.js?v=57';
+import { sportName } from './sports.js?v=57';
 
 const at = (key) => new Date(`${key}T12:00:00`); // mittags, damit die Zeitumstellung keinen Tag verschiebt
 const pad = (n) => String(n).padStart(2, '0');
