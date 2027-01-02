@@ -10,6 +10,7 @@ Trainings-Tracker als Web-App (PWA). Kein Build-Schritt.
 
 Jede Person sieht nur sich selbst und bestätigte Freunde. Das regelt die Datenbank, nicht die App. Ändern kann jede Person nur Eigenes.
 Alle Angemeldeten sehen in der Personenliste die Namen der anderen, nie die E-Mail.
+Mit wem jemand befreundet ist, sehen nur bestätigte Freunde dieser Person (`crews()`).
 Registrierung auf oder zu: `update private.settings set signup_open = true;` (oder `false`).
 Zugriffsregeln prüfen: `supabase/tests/run.sh` mit einem lokalen PostgreSQL.
 
