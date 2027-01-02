@@ -1,9 +1,9 @@
 // Service Worker: hält die App-Dateien offline vor. Daten kommen immer live von Supabase.
 // Jede Version hat eigene Adressen (?v=…), damit sich alte und neue Dateien nie mischen.
 // Hochzählen mit: node set-version.mjs <Version>
-const V = 45;
+const V = 46;
 const CACHE = `showedup-v${V}`;
-const CODE = ['styles.css', 'app.js', 'api.js', 'demo-api.js', 'sports.js', 'icons.js', 'recap.js', 'goal.js', 'photos.js', 'config.js', 'fonts/archivo.woff2', 'vendor/supabase.js'];
+const CODE = ['styles.css', 'app.js', 'api.js', 'demo-api.js', 'sports.js', 'icons.js', 'goal.js', 'recap.js', 'photos.js', 'challenges.js', 'config.js', 'fonts/archivo.woff2', 'vendor/supabase.js'];
 const FIXED = ['manifest.webmanifest', 'icons/apple-touch-icon.png', 'icons/icon-192.png'];
 
 async function install() {
