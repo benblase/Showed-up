@@ -1,6 +1,6 @@
 // Führung durch die echte App: alles wird abgedunkelt, ein helles Feld wandert von Stelle zu Stelle.
 // Tippen irgendwo oder „Weiter“ geht weiter, das X beendet die Führung.
-import { ICON } from './icons.js?v=55';
+import { ICON } from './icons.js?v=56';
 
 const PAD = 8; // Luft um die gezeigte Stelle
 const GAP = 14; // Abstand zwischen heller Stelle und Karte
@@ -27,12 +27,17 @@ export function startTour(stops, { esc, done }) {
     let box = { top: h / 2, left: w / 2, width: 0, height: 0, radius: 0 };
     if (target) {
       const scroller = target.closest('.scroll');
-      if (scroller) {
-        const head = scroller.querySelector('.top')?.offsetHeight || 0;
-        scroller.scrollTop += target.getBoundingClientRect().top - scroller.getBoundingClientRect().top - head - PAD - 6;
+      let min = 4; // oberer Rand der hellen Stelle, unter der Kopfzeile
+      if (scroller && !target.closest('.top')) {
+        const head = scroller.querySelector('.top');
+        const under = () => head?.getBoundingClientRect().bottom || 0;
+        const { top, bottom } = target.getBoundingClientRect();
+        // Nur scrollen, wenn die Stelle sonst nicht gut zu sehen ist
+        if (top < under() || bottom > h * 0.6) scroller.scrollTop += top - scroller.getBoundingClientRect().top - (head?.offsetHeight || 0) - PAD - 6;
+        min = under();
       }
       const r = target.getBoundingClientRect();
-      const top = Math.max(4, r.top - PAD);
+      const top = Math.max(min, r.top - PAD);
       const left = Math.max(4, r.left - PAD);
       const height = Math.min(r.bottom + PAD, h - 4, top + h * 0.52) - top;
       const css = getComputedStyle(target).borderRadius;
