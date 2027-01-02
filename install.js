@@ -1,7 +1,7 @@
 // Erklärung am Anfang der Registrierung: So kommt die App als Web-App auf den Home-Bildschirm.
 // Steht vor dem Konto, weil Safari und das Icon auf dem iPhone getrennt speichern: Wer sich erst im Browser anmeldet, muss es im Icon noch einmal tun.
 // Vom Icon geöffnet oder am Computer erscheint sie nicht.
-import { ICON } from './icons.js?v=64';
+import { ICON } from './icons.js?v=65';
 
 const OTHER = /CriOS|FxiOS|EdgiOS|OPT\/|OPiOS|GSA\/|DuckDuckGo|YaBrowser/; // andere Browser auf dem iPhone
 const IN_APP = /FBAN|FBAV|Instagram|WhatsApp|Snapchat|musical_ly|BytedanceWebview|LinkedInApp|Telegram/; // Browser mitten in einer anderen App
