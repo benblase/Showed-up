@@ -1,6 +1,6 @@
 /* Showed Up · Tanne, Limette, Weiß
    Tanne (--accent) für Aktivität und Aktionen, Limette (--pop) nur als Glanzpunkt. Alle Farben stehen hier oben. */
-@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=54) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=55) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
 :root {
   --bg: #f4f4f2;
   --surface: #ffffff;
@@ -377,6 +377,9 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
 .stepper { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
 .stepper button { width: 48px; height: 48px; border-radius: 14px; border: 0; background: var(--surface-2); font-size: 1.4rem; font-weight: 700; }
 .stepper input { margin: 0; text-align: center; font-weight: 800; font-size: 1.2rem; width: 70px; }
+.fav-row i { display: flex; gap: 8px; margin-left: auto; color: var(--accent); }
+.fav-row b svg { margin: 0; }
+.sheet-bar > span + h2 + .link { justify-self: end; margin-left: auto; text-align: right; }
 .version { text-align: center; color: #8a8a8e; font-size: 0.75rem; margin-top: 20px; }
 
 /* Freunde */

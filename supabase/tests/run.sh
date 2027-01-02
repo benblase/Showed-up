@@ -18,4 +18,5 @@ S
 for f in migrations/*.sql; do p -1 -f "$f"; done
 p -o /dev/null -f tests/freunde.sql
 p -o /dev/null -f tests/jahresziel.sql
+p -o /dev/null -f tests/alter.sql
 echo "Alle Zugriffstests bestanden"

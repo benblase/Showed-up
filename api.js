@@ -131,6 +131,18 @@ export function createSupabaseApi(cfg) {
       check(await sb.from('profiles').update(patch).eq('id', id));
     },
 
+    // Alter: nur für die Person selbst lesbar. age_at = Tag der Angabe, damit es mitwächst
+    async getAge() {
+      const row = check(await sb.from('personal').select('age, age_at').maybeSingle());
+      if (!row?.age) return null;
+      const [now, then] = [new Date(), new Date(row.age_at)];
+      const years = now.getFullYear() - then.getFullYear() - (now < new Date(then).setFullYear(now.getFullYear()) ? 1 : 0);
+      return row.age + Math.max(0, years);
+    },
+    async saveAge(id, age) {
+      check(await sb.from('personal').upsert({ profile_id: id, age, age_at: new Date().toISOString().slice(0, 10) }));
+    },
+
     // Profilbilder: Dateien avatar-<Zeit>.jpg im eigenen Fotoordner, die neueste gilt
     async avatars(ids) {
       const out = {};

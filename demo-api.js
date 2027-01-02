@@ -1,6 +1,6 @@
 // Demo-Modus (?demo): gleiche Schnittstelle wie api.js, Daten nur lokal im Browser.
 // Zum Ausprobieren ohne Supabase. Fotos bleiben nur bis zum Neuladen erhalten.
-import { SPORT_PATHS } from './icons.js?v=54';
+import { SPORT_PATHS } from './icons.js?v=55';
 
 const KEY = 'showedup-demo-v8';
 const ME = 'demo-ben';
@@ -94,6 +94,8 @@ export function createDemoApi() {
 
   return {
     demo: true,
+    async getAge() { return db.age ?? null; },
+    async saveAge(id, age) { await wait(); db.age = age; save(); },
     async getProfiles() { await wait(); return structuredClone(db.profiles.filter((p) => friends().includes(p.id))); },
     async listPeople() { return structuredClone(db.people); },
     async histories() { return {}; },
