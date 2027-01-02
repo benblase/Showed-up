@@ -1,8 +1,8 @@
 // Challenges: bisher nur ein Mock-up (Aufbau wie bei GymRats). Die vier Challenges sind fest eingetragen und
 // laufen immer im aktuellen Monat, die Zahlen darin sind die echten der Crew. Gespeichert wird nichts.
-import { ICON, sportIcon } from './icons.js?v=47';
-import { SPORT_GROUPS } from './sports.js?v=47';
-import { ruleText } from './points.js?v=47';
+import { ICON, sportIcon } from './icons.js?v=55';
+import { SPORT_GROUPS } from './sports.js?v=55';
+import { ruleText } from './points.js?v=55';
 
 const LIST = [
   { id: 'days', title: (month) => `${month}-Challenge`, by: 'Aktive Tage', icon: 'flame' },
