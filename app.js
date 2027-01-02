@@ -1,10 +1,11 @@
-import { createSupabaseApi } from './api.js?v=43';
-import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=43';
-import { ICON, sportIcon } from './icons.js?v=43';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=43';
-import { createPhotos } from './photos.js?v=43';
+import { createSupabaseApi } from './api.js?v=44';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=44';
+import { ICON, sportIcon } from './icons.js?v=44';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=44';
+import { createPhotos } from './photos.js?v=44';
+import { createChallenges } from './challenges.js?v=44';
 
-const VERSION = '1.17.2';
+const VERSION = '1.20.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -299,7 +300,7 @@ function showStage(el) {
 // Inhalt über der unteren Leiste: der gewählte Tab oder die oberste Unterseite.
 // Eine Unterseite ist ein Eintrag { kind, … } in state.pages. PAGES[kind](page) liefert { title, count, html }.
 // Kopf mit Zurück, Wischen zurück und die alte Scrollposition kommen für alle von hier.
-const PAGES = { list: listView, person: personView, friends: friendsView };
+const PAGES = { list: listView, person: personView, friends: friendsView, profile: profileView, challenge: (page) => challenges.page(page) };
 const topPage = () => state.pages[state.pages.length - 1];
 function openPage(page) {
   if ($sheet.classList.contains('open')) closeSheet();
@@ -313,10 +314,16 @@ function closePage() {
   render();
   document.getElementById('scroll').scrollTop = page.y;
 }
+// Oben links: auf Home das eigene Profil, im Feed und in der Statistik das Nachtragen
+function topLeft(tab) {
+  if (tab === 'home') return `<button class="me-btn" data-action="profile" aria-label="Dein Profil">${avatar(state.user.id)}</button>`;
+  if (tab === 'challenges') return '<span></span>';
+  return `<button class="round-btn" data-action="manual" aria-label="Training nachtragen">${ICON.plus}</button>`;
+}
 function screen(pages, tab) {
   const page = pages[pages.length - 1];
-  const views = { home: homeView, feed: feedView, stats: statsView, profile: profileView };
-  const titles = { home: 'Showed Up', feed: 'Feed', stats: 'Statistik', profile: 'Profil' };
+  const views = { home: homeView, feed: feedView, stats: statsView, challenges: () => challenges.tab() };
+  const titles = { home: 'Showed Up', feed: 'Feed', stats: 'Statistik', challenges: 'Challenges' };
   drawing = pages;
   const sub = page && PAGES[page.kind](page);
   const error = state.loadError ? `<div class="card error-card">${esc(state.loadError)}</div>` : '';
@@ -329,7 +336,7 @@ function screen(pages, tab) {
       <h1 class="top-title">${esc(sub.title)}</h1>
       <b class="top-count">${sub.count ?? ''}</b>
     </header>` : `<header class="top">
-      <button class="round-btn" data-action="manual" aria-label="Training nachtragen">${ICON.plus}</button>
+      ${topLeft(tab)}
       <div class="top-title">${titles[tab]}</div>
       ${tab === 'home' ? friendsButton() : `<button class="round-btn" data-action="refresh" aria-label="Aktualisieren">${ICON.refresh}</button>`}
     </header>`}
@@ -357,12 +364,12 @@ function render() {
       ${tab('home', 'Home', ICON.home)}${tab('feed', 'Feed', ICON.feed)}
       <button class="tab-start ${active ? 'live' : ''}" data-action="${active ? 'live' : 'start'}" aria-label="${active ? 'Laufende Session ansehen' : 'Check-in'}">
         <span class="rec"></span>${active ? timer(active) : '<span>Check-in</span>'}</button>
-      ${tab('stats', 'Statistik', ICON.chart)}${tab('profile', 'Profil', avatar(uid, 'nav'))}`);
+      ${tab('stats', 'Statistik', ICON.chart)}${tab('challenges', 'Challenges', ICON.trophy)}`);
   tick();
 }
 // Nach dem Start die anderen Tabs unsichtbar vorbereiten, damit schon das erste Antippen sofort wirkt
 function warmUp() {
-  const next = ['feed', 'stats', 'home', 'profile'].find((t) => !stages.has(t));
+  const next = ['feed', 'stats', 'home', 'challenges'].find((t) => !stages.has(t));
   if (!next || !state.user || !stages.size) return;
   if (document.visibilityState === 'visible' && !swipe && !back) paint(next, []);
   setTimeout(warmUp, 150);
@@ -497,7 +504,7 @@ function homeView() {
 
   return `<section class="band streak">
       <div class="band-head"><h2>Deine Woche</h2>
-        <button class="pill ${n >= goal ? 'done' : ''}" data-action="tab" data-tab="profile">${n >= goal ? ICON.check : ''}Wochenziel ${n}/${goal}</button></div>
+        <button class="pill ${n >= goal ? 'done' : ''}" data-action="profile">${n >= goal ? ICON.check : ''}Wochenziel ${n}/${goal}</button></div>
       <div class="streak-row">
         <button class="flame ${streak ? '' : 'out'}" data-action="stats-at" data-range="week" aria-label="Serie: ${streak} ${streak === 1 ? 'Woche' : 'Wochen'} mit erreichtem Wochenziel">${ICON.flame}<b class="d${String(streak).length}">${streak}</b><span>${streak === 1 ? 'Woche' : 'Wochen'}</span></button>
         ${weekStrip(ws)}
@@ -1273,10 +1280,21 @@ async function friendChange(fn, okMsg) {
   await run(async () => { await fn(); state.rev++; await refreshNow(); }, okMsg);
 }
 
+const challenges = createChallenges({
+  esc, avatar, openSheet: (html) => openSheet(html),
+  people: () => state.profiles,
+  month: (d) => fmtDate(d, { month: 'long' }),
+  score(by, uid, from, to) {
+    if (by === 'days') return daysShowed(uid, from, to).size;
+    const list = state.sessions.filter((s) => s.user_id === uid && s.ended_at && s.sport === by && whenOf(s).t >= from && whenOf(s).t < to);
+    return list.reduce((sum, s) => sum + (by === 'run' ? Number(s.details?.distance_km) || 0 : minutesOf(s) / 60), 0);
+  },
+});
+
 function profileView() {
   const p = me() || {};
   const has = Boolean(state.avatars[p.id]);
-  return `<section class="me">
+  const html = `<section class="me">
       <label class="me-photo">${avatar(p.id, 'xl')}<i>${ICON.camera}</i><input type="file" accept="image/*" data-action="pick-avatar" aria-label="Profilbild wählen" hidden></label>
       <h1>${esc(p.display_name)}</h1>
       ${has ? '<button class="link" data-action="avatar-remove">Profilbild entfernen</button>' : ''}
@@ -1291,6 +1309,7 @@ function profileView() {
     </form>
     ${api.demo ? '' : '<button class="btn ghost block" data-action="logout">Abmelden</button>'}
     <div class="version">Showed Up ${VERSION}</div>`;
+  return { title: 'Profil', html };
 }
 
 // ---------- Abschluss-Overlay (Beenden und Nachtragen) ----------
@@ -2020,10 +2039,10 @@ async function run(fn, okMsg) {
 function goTab(tab) {
   if (tab !== state.tab) {
     if (tab === 'feed') state.feedCount = FEED_FIRST; // beginnt wieder oben
-    if (tab === 'profile' && stages.has(tab)) drawn.delete(stages.get(tab).firstElementChild); // nicht Gespeichertes verwerfen
   }
-  state.pages = [];
-  state.tab = tab;
+  // Das Profil liegt als Unterseite über Home
+  state.pages = tab === 'profile' ? [{ kind: 'profile', y: 0 }] : [];
+  state.tab = tab === 'profile' ? 'home' : tab;
 }
 async function onAction(el, x) {
   const a = el.dataset.action;
@@ -2039,6 +2058,10 @@ async function onAction(el, x) {
     return;
   }
   if (a === 'live') { liveSheet(); return; }
+  if (a === 'profile') { openPage({ kind: 'profile' }); return; }
+  if (a === 'challenge') { openPage({ kind: 'challenge', id: el.dataset.id }); return; }
+  if (a === 'challenge-new') { challenges.create(); return; }
+  if (a === 'challenge-soon') { closeSheet(); toast('Challenges kommen bald. Das hier ist eine Vorschau.'); return; }
   if (a === 'friends') { openPage({ kind: 'friends' }); return; }
   if (a === 'invite') { await invite(); return; }
   if (a === 'friend-ask') { await friendChange(() => api.askFriend(el.dataset.id)); return; }
