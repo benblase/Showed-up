@@ -1,11 +1,11 @@
-import { createSupabaseApi } from './api.js?v=48';
-import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=48';
-import { ICON, sportIcon } from './icons.js?v=48';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=48';
-import { STATUS, goalChart, outlook, suggest, yearSoFar } from './goal.js?v=48';
-import { createPhotos } from './photos.js?v=48';
-import { createChallenges } from './challenges.js?v=48';
-import { glide, leave, pop, slide } from './motion.js?v=48';
+import { createSupabaseApi } from './api.js?v=49';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=49';
+import { ICON, sportIcon } from './icons.js?v=49';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=49';
+import { STATUS, goalChart, outlook, suggest, yearSoFar } from './goal.js?v=49';
+import { createPhotos } from './photos.js?v=49';
+import { createChallenges } from './challenges.js?v=49';
+import { glide, leave, pop, slide } from './motion.js?v=49';
 
 const VERSION = '1.23.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
@@ -1318,8 +1318,7 @@ function personView({ id, view = 'photos' }) {
     </section>
     ${profileTabs(view, ['stats', 'Statistik'])}
     ${view === 'photos' ? photoGrid(id) : `${statsView()}
-    ${recentCard(id)}
-    ${id === state.user.id ? '' : `<button class="btn ghost danger block" data-action="friend-remove" data-id="${id}">Freundschaft beenden</button>`}`}`;
+    ${recentCard(id)}`}`;
   return { title: nameOf(id), html };
 }
 
@@ -1331,18 +1330,21 @@ function friendsButton() {
 }
 const letter = (name) => `<span class="avatar guest">${esc(name.slice(0, 1))}</span>`;
 // Die Suche steht als eigener Abschnitt davor und bleibt beim Neuzeichnen stehen, sonst ginge die Tastatur zu
-function friendsView({ q = '' }) {
+function friendsView({ q = '', edit = false }) {
   const plain = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const hit = (p) => plain(p.display_name).includes(plain(q.trim()));
   const friends = state.profiles.filter((p) => p.id !== state.user.id).filter(hit);
   const asked = requests().filter(hit);
   const others = state.people.filter((p) => p.relation === 'sent' || p.relation === 'none').filter(hit);
-  const block = (title, rows) => (rows.length ? `<h3 class="section">${title}</h3><section class="card list friends">${rows.join('')}</section>` : '');
+  const block = (title, rows, link = '') => (rows.length ? `${link ? `<div class="section-head"><h3 class="section">${title}</h3>${link}</div>` : `<h3 class="section">${title}</h3>`}<section class="card list friends">${rows.join('')}</section>` : '');
   const html = `<label class="search">${ICON.search}<input type="search" name="people" placeholder="Name suchen" aria-label="Name suchen" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search"></label>
     ${block('Anfragen', asked.map((p) => `<div class="row">${letter(p.display_name)}<span>${esc(p.display_name)}</span>
       <button class="btn ghost sm" data-action="friend-answer" data-id="${p.id}" aria-label="${esc(p.display_name)} ablehnen">Ablehnen</button>
       <button class="btn primary sm" data-action="friend-answer" data-accept="1" data-id="${p.id}" aria-label="${esc(p.display_name)} annehmen">Annehmen</button></div>`))}
-    ${block('Deine Crew', friends.map((p) => `<button class="row" data-action="person" data-id="${p.id}">${avatar(p.id)}<span>${esc(p.display_name)}</span><b>${ICON.next}</b></button>`))}
+    ${block('Deine Crew', friends.map((p) => (edit
+    ? `<div class="row">${avatar(p.id)}<span>${esc(p.display_name)}</span><button class="btn ghost sm danger" data-action="friend-remove" data-id="${p.id}" aria-label="Freundschaft mit ${esc(p.display_name)} beenden">Entfernen</button></div>`
+    : `<button class="row" data-action="person" data-id="${p.id}">${avatar(p.id)}<span>${esc(p.display_name)}</span><b>${ICON.next}</b></button>`)),
+    `<button class="link" data-action="friends-edit">${edit ? 'Fertig' : 'Bearbeiten'}</button>`)}
     ${block('Alle Accounts', others.map((p) => `<div class="row">${letter(p.display_name)}<span>${esc(p.display_name)}</span>${p.relation === 'sent'
     ? `<button class="btn ghost sm" data-action="friend-remove" data-id="${p.id}" aria-label="Anfrage an ${esc(p.display_name)} zurückziehen">Angefragt</button>`
     : `<button class="btn primary sm" data-action="friend-ask" data-id="${p.id}" aria-label="${esc(p.display_name)} zur Crew hinzufügen">Zur Crew hinzufügen</button>`}</div>`))}
@@ -1615,7 +1617,7 @@ function sessionSheet(mode, id, day) {
 
     <div id="sport-fields"></div>
 
-    <div class="field-label">Dabei</div>
+    <div class="field-label">Sportpartner</div>
     <div class="chips" id="with-chips"></div>
 
     <label>Notiz<textarea name="note" rows="2" maxlength="280">${mode === 'edit' ? esc(src.note) : ''}</textarea></label>
@@ -1654,15 +1656,13 @@ function pickSport(id) {
   if (sportById(id).fields.includes('steps')) toggleWheel('steps');
 }
 
-// Wer dabei sein kann: die anderen Profile und Personen aus früheren Sessions
+// Zur Auswahl stehen nur die eigenen Freunde, häufige Sportpartner zuerst.
+// Frei eingetippte Namen gelten für die eine Session und werden später nicht vorgeschlagen.
 function companionsOf(uid) {
-  const names = state.profiles.filter((p) => p.id !== uid).map((p) => p.display_name);
-  for (const s of state.sessions) {
-    if (s.user_id !== uid) continue;
-    for (const n of peopleOf(s).slice(1)) if (!names.includes(n)) names.push(n);
-    if (names.length >= 8) break;
-  }
-  return names;
+  const n = new Map();
+  for (const s of state.sessions) if (s.user_id === uid) for (const id of s.details?.with_ids || []) n.set(id, (n.get(id) || 0) + 1);
+  const count = (p) => n.get(p.id) || 0;
+  return state.profiles.filter((p) => p.id !== uid).sort((a, b) => count(b) - count(a)).map((p) => p.display_name);
 }
 const chipKey = (el) => el.dataset.value || '+';
 const joinNames = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} und ${a[a.length - 1]}`);
@@ -2171,6 +2171,7 @@ async function onAction(el, x) {
   if (a === 'challenge-new') { challenges.create(); return; }
   if (a === 'challenge-soon') { closeSheet(); toast('Challenges kommen bald. Das hier ist eine Vorschau.'); return; }
   if (a === 'friends') { openPage({ kind: 'friends' }); return; }
+  if (a === 'friends-edit') { topPage().edit = !topPage().edit; render(); return; }
   if (a === 'invite') { await invite(); return; }
   if (a === 'friend-ask') { await friendChange(() => api.askFriend(el.dataset.id)); return; }
   if (a === 'friend-answer') {
