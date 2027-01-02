@@ -1,13 +1,13 @@
-import { createSupabaseApi } from './api.js?v=50';
-import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=50';
-import { ICON, sportIcon } from './icons.js?v=50';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=50';
-import { STATUS, goalChart, outlook, suggest, yearSoFar } from './goal.js?v=50';
-import { createPhotos } from './photos.js?v=50';
-import { createChallenges } from './challenges.js?v=50';
-import { glide, leave, pop, slide } from './motion.js?v=50';
+import { createSupabaseApi } from './api.js?v=51';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=51';
+import { ICON, sportIcon } from './icons.js?v=51';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=51';
+import { STATUS, goalChart, outlook, suggest, yearSoFar } from './goal.js?v=51';
+import { createPhotos } from './photos.js?v=51';
+import { createChallenges } from './challenges.js?v=51';
+import { glide, leave, pop, slide } from './motion.js?v=51';
 
-const VERSION = '1.23.1';
+const VERSION = '1.24.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -522,13 +522,13 @@ function homeView() {
     ${sportsCard(uid)}`;
 }
 
-// Aktive Tage im laufenden Jahr, darunter die letzten vier Monate mit einem Punkt pro Tag, der aktuelle zuerst
+// Aktive Tage im laufenden Jahr, darunter der aktuelle Monat mit einem Punkt pro Tag. Die drei Monate davor klappen auf.
 function monthsCard(uid) {
   const now = new Date();
   const y = now.getFullYear();
   const days = daysOf(uid);
   const count = (from, to) => daysShowed(uid, from, to).size;
-  const rows = [0, 1, 2, 3].map((back) => {
+  const [current, ...earlier] = [0, 1, 2, 3].map((back) => {
     const from = new Date(y, now.getMonth() - back, 1);
     const end = new Date(from.getFullYear(), from.getMonth() + 1, 1);
     const dots = nums(addDays(end, -1).getDate()).map((_, i) => {
@@ -537,13 +537,16 @@ function monthsCard(uid) {
     }).join('');
     const name = fmtDate(from, { month: 'long' });
     const n = count(from, end);
-    return `<button class="mrow" data-action="stats-at" data-range="month" data-at="${dayKey(from)}" aria-label="${name}, ${n} aktive Tage"><span>${name}</span><b>${n}</b><div>${dots}</div></button>`;
-  }).join('');
+    return `<button class="mrow" data-action="stats-at" data-range="month" data-at="${dayKey(from)}" aria-label="${name}, ${n} aktive Tage"><span>${name}</span><b>${n}${ICON.next}</b><div>${dots}</div></button>`;
+  });
+  const open = Boolean(state.monthsOpen);
   const year = 'data-action="stats-at" data-range="year"';
   return `${sectionHead(y, year, 'Statistik')}<section class="card months">
     <button class="metric huge" ${year}><span>Aktive Tage</span><b>${count(new Date(y, 0, 1), new Date(y + 1, 0, 1))}</b></button>
     ${goalBlock()}
-    ${rows}
+    ${current}
+    <button class="months-more" data-action="months-more" aria-expanded="${open}">Frühere Monate${ICON.down}</button>
+    <div class="months-old"${open ? '' : ' inert'}><div>${earlier.join('')}</div></div>
   </section>`;
 }
 
@@ -2024,7 +2027,7 @@ function signedOut() {
   clearTimeout(cacheTimer);
   try { localStorage.removeItem(CACHE); } catch { /* egal */ }
   photos.clear();
-  Object.assign(state, { user: null, profiles: [], people: [], histories: {}, signup: false, sessions: [], reactions: [], comments: [], avatars: {}, tab: 'home', feedCount: FEED_FIRST, loadError: null, statsAnchor: null, pages: [] });
+  Object.assign(state, { user: null, profiles: [], people: [], histories: {}, signup: false, sessions: [], reactions: [], comments: [], avatars: {}, tab: 'home', feedCount: FEED_FIRST, loadError: null, statsAnchor: null, monthsOpen: false, pages: [] });
   state.rev++;
   if ($sheet.classList.contains('open')) closeSheet();
   render();
@@ -2229,6 +2232,12 @@ async function onAction(el, x) {
       const row = await api.startSession(state.user.id, el.dataset.sport);
       closeSheet(); goTab('home'); putSession(row); scrollTop();
     }, 'Timer läuft. Gutes Training!');
+    return;
+  }
+  if (a === 'months-more') { // nur umschalten statt neu zeichnen, damit es gleitet
+    state.monthsOpen = !state.monthsOpen;
+    el.setAttribute('aria-expanded', state.monthsOpen);
+    el.nextElementSibling.inert = !state.monthsOpen;
     return;
   }
   if (a === 'sport-group') {
