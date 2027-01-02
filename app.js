@@ -1,12 +1,13 @@
-import { createSupabaseApi } from './api.js?v=46';
-import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=46';
-import { ICON, sportIcon } from './icons.js?v=46';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=46';
-import { STATUS, goalChart, outlook, suggest, yearSoFar } from './goal.js?v=46';
-import { createPhotos } from './photos.js?v=46';
-import { createChallenges } from './challenges.js?v=46';
+import { createSupabaseApi } from './api.js?v=47';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=47';
+import { ICON, sportIcon } from './icons.js?v=47';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=47';
+import { STATUS, goalChart, outlook, suggest, yearSoFar } from './goal.js?v=47';
+import { createPhotos } from './photos.js?v=47';
+import { createChallenges } from './challenges.js?v=47';
+import { glide, leave, pop, slide } from './motion.js?v=47';
 
-const VERSION = '1.20.0';
+const VERSION = '1.22.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -611,7 +612,7 @@ function goalSheet(weekly, value) {
 const goalInput = () => $sheet.querySelector('[name=year_goal]');
 function markTip(value) {
   const input = goalInput();
-  if (value) input.value = Math.min(Number(input.max), Math.max(1, value));
+  if (value) { input.value = Math.min(Number(input.max), Math.max(1, value)); pop(input, 0.92); }
   for (const b of $sheet.querySelectorAll('[data-action=goal-tip]')) b.classList.toggle('on', b.dataset.n === input.value);
 }
 async function saveGoal(value) {
@@ -820,6 +821,7 @@ function toggleReaction(id, emoji) {
     socialChanged(id);
   };
   show(on);
+  if (on) pop([...stage().querySelectorAll(`[data-social="${id}"] .react`)].find((x) => x.dataset.emoji === emoji), 0.5);
   reactQueue = reactQueue.then(() => api.setReaction(row, on)).then(
     () => { state.rev++; }, // ein Laden von davor ist jetzt veraltet
     (e) => { if (state.user?.id === row.user_id) { show(!on); toast(errMsg(e), true); } },
@@ -1403,6 +1405,7 @@ function openSheet(html, cls = '') {
   photos.fill($sheet);
 }
 function closeSheet() {
+  leave($sheet);
   $sheet.classList.remove('open');
   $sheet.innerHTML = '';
   if (form?.previewUrl) URL.revokeObjectURL(form.previewUrl);
@@ -1448,7 +1451,9 @@ function sportPicker(selected) {
 const newPick = (timer) => { pick = { timer, edit: false, open: new Set() }; };
 function renderPicker() {
   const box = document.getElementById('sport-picker');
-  if (box) box.innerHTML = sportPicker(form?.sport);
+  // Dieselbe Sportart steht oben und in ihrer Gruppe: beide bewegen sich für sich
+  const key = (el) => el.dataset.group || `${el.closest('.sport-groups') ? 'all' : 'top'} ${el.dataset.sport || el.textContent}`;
+  if (box) glide(box, '.sport-tile, .sport-group, .field-label', key, () => { box.innerHTML = sportPicker(form?.sport); });
 }
 function toggleFavorite(id) {
   const favs = favoritesOf(state.user.id);
@@ -1646,12 +1651,13 @@ function companionsOf(uid) {
   }
   return names;
 }
+const chipKey = (el) => el.dataset.value || '+';
 const joinNames = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} und ${a[a.length - 1]}`);
 function renderWithChips() {
   const box = document.getElementById('with-chips');
   if (!box) return;
-  box.innerHTML = form.companions.map((n) => `<button type="button" class="chip ${form.with.includes(n) ? 'on' : ''}" data-action="chip" data-group="with" data-value="${esc(n)}">${esc(n)}</button>`).join('')
-    + addChip('with', '+ Person', 'Person hinzufügen');
+  glide(box, '.chip', chipKey, () => { box.innerHTML = form.companions.map((n) => `<button type="button" class="chip ${form.with.includes(n) ? 'on' : ''}" data-action="chip" data-group="with" data-value="${esc(n)}">${esc(n)}</button>`).join('')
+    + addChip('with', '+ Person', 'Person hinzufügen'); });
 }
 // Eingabefeld in Chip-Form am Ende einer Auswahl
 const addChip = (group, text, label) => `<span class="chip chip-add" data-v="${text}"><input name="${group}_new" size="1" maxlength="30" placeholder="${text}" aria-label="${label}" autocomplete="off" enterkeyhint="done"></span>`;
@@ -1688,10 +1694,11 @@ function optionsOf(group) {
 function renderOptions(group) {
   const on = [form[group] || []].flat();
   document.getElementById(`${group}-edit`).textContent = form.catEdit ? 'Fertig' : 'Bearbeiten';
-  document.getElementById(`${group}-chips`).innerHTML = optionsOf(group).map((v) => (form.catEdit
+  const box = document.getElementById(`${group}-chips`);
+  glide(box, '.chip', chipKey, () => { box.innerHTML = optionsOf(group).map((v) => (form.catEdit
     ? `<button type="button" class="chip chip-edit" data-action="cat" data-group="${group}" data-value="${esc(v)}">${esc(myCat(v))}${ICON.pencil}</button>`
     : `<button type="button" class="chip ${on.includes(v) ? 'on' : ''}" data-action="chip" data-group="${group}" data-value="${esc(v)}">${esc(myCat(v))}</button>`)).join('')
-    + (form.catEdit ? '' : addChip(group, '+ Neu', 'Kategorie hinzufügen'));
+    + (form.catEdit ? '' : addChip(group, '+ Neu', 'Kategorie hinzufügen')); });
 }
 const catText = (t) => { const x = (t || '').trim().replace(/\s+/g, ' '); return x && x[0].toUpperCase() + x.slice(1); };
 function addOwn(group) {
@@ -2128,6 +2135,7 @@ function goTab(tab) {
   state.pages = tab === 'profile' ? [{ kind: 'profile', y: 0 }] : [];
   state.tab = tab === 'profile' ? 'home' : tab;
 }
+const segOn = () => stage().querySelector('.seg .on');
 async function onAction(el, x) {
   const a = el.dataset.action;
   if (a === 'list') {
@@ -2168,12 +2176,12 @@ async function onAction(el, x) {
   }
   if (a === 'auth-mode') { state.signup = !state.signup; render(); return; }
   if (a === 'list-open') { const l = topPage(); l.id = l.id === el.dataset.id ? null : el.dataset.id; render(); return; }
-  if (a === 'list-all') { Object.assign(topPage(), { all: Boolean(el.dataset.all), id: null }); render(); scrollTop(); return; }
+  if (a === 'list-all') { Object.assign(topPage(), { all: Boolean(el.dataset.all), id: null }); slide(segOn, render); scrollTop(); return; }
   if (a === 'back') { if (!back) closePage(); return; }
   if (a === 'records') { recordsSheet(el.dataset.kind); return; }
   if (a === 'recap') { openRecap(Number(el.dataset.year)); return; }
   if (a === 'recap-go') { recapGo(Number(el.dataset.d)); return; }
-  if (a === 'range') { Object.assign(period(), { statsRange: el.dataset.range, statsAnchor: null }); render(); return; }
+  if (a === 'range') { Object.assign(period(), { statsRange: el.dataset.range, statsAnchor: null }); slide(segOn, render); return; }
   if (a === 'shift') {
     const pager = stage().querySelector('#pager');
     const dir = Number(el.dataset.d);
@@ -2184,7 +2192,7 @@ async function onAction(el, x) {
     settle(dir);
     return;
   }
-  if (a === 'tab') { goTab(el.dataset.tab); render(); scrollTop(); return; }
+  if (a === 'tab') { slide(() => document.querySelector('#tabbar .on'), () => { goTab(el.dataset.tab); render(); }); scrollTop(); return; }
   if (a === 'refresh') { el.classList.add('spin'); await refresh(); el.classList.remove('spin'); return; }
   if (a === 'logout') {
     await api.logout();
@@ -2193,7 +2201,7 @@ async function onAction(el, x) {
   }
   if (a === 'start') { startSheet(); return; }
   if (a === 'sport') {
-    if (form) { pickSport(el.dataset.sport); return; }
+    if (form) { pickSport(el.dataset.sport); pop($sheet.querySelector('.sport-head'), 0.94); return; }
     await run(async () => {
       el.classList.add('on');
       const row = await api.startSession(state.user.id, el.dataset.sport);
@@ -2284,11 +2292,13 @@ async function onAction(el, x) {
     if (group === 'with') {
       form.with = form.with.includes(value) ? form.with.filter((w) => w !== value) : [...form.with, value];
       el.classList.toggle('on');
+      pop(el);
       return;
     }
     if (group === 'workout') {
       form.workout = form.workout.includes(value) ? form.workout.filter((w) => w !== value) : [...form.workout, value];
       el.classList.toggle('on');
+      pop(el);
     } else {
       form[group] = form[group] === value ? null : value;
       renderOptions(group);
@@ -2313,13 +2323,14 @@ async function onAction(el, x) {
   if (a === 'photo') { const url = await photos.get(el.dataset.photo); if (url) openSheet(`<img class="photo-full" src="${esc(url)}" alt="Foto zur Session" data-action="close-sheet">`, 'full'); return; }
   if (a === 'goal-page') { openPage({ kind: 'goal' }); return; }
   if (a === 'goal-edit') { goalSheet(yearGoal() ? 0 : goalOf(state.user.id), yearGoal()); return; }
-  if (a === 'goal-week') { goalSheet(Number(el.dataset.n)); return; }
+  if (a === 'goal-week') { goalSheet(Number(el.dataset.n)); pop($sheet.querySelector('.goal-week .on')); return; }
   if (a === 'goal-tip') { markTip(Number(el.dataset.n)); return; }
   if (a === 'goal-step') { markTip(Math.max(1, Number(goalInput().value) + Number(el.dataset.d))); return; }
   if (a === 'goal-remove') { await saveGoal(0); return; }
   if (a === 'goal') {
     const input = el.closest('form').weekly_goal;
     input.value = Math.min(7, Math.max(1, Number(input.value) + Number(el.dataset.d)));
+    pop(input, 0.92);
     return;
   }
 }
