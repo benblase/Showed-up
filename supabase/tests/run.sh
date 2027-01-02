@@ -18,5 +18,6 @@ S
 for f in migrations/*.sql; do sed '/^create extension/d' "$f" | p -1 -f -; done
 p -o /dev/null -f tests/freunde.sql -f tests/onboarding.sql
 p -o /dev/null -f tests/jahresziel.sql
+p -o /dev/null -f tests/crews.sql
 p -o /dev/null -f tests/push.sql
 echo "Alle Zugriffstests bestanden"

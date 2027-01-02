@@ -1,9 +1,10 @@
-// Registrieren und Onboarding: Name, Konto, Alter, Wochenziel, Sportarten, Crew. Danach folgt die Führung (tour.js).
+// Registrieren und Onboarding: im Browser am Handy erst das Icon (install.js), dann Name, Konto, Alter, Wochenziel, Sportarten, Crew. Danach folgt die Führung (tour.js).
 // Nach „Konto“ ist die Person angemeldet. Alter, Ziel und Favoriten speichert save am Ende in einem Zug,
 // nur Freundschaftsanfragen gehen sofort raus. Erledigt ist alles, sobald profiles.onboarded_at gesetzt ist.
-import { ICON, sportIcon } from './icons.js?v=59';
-import { pop } from './motion.js?v=59';
-import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, sportById } from './sports.js?v=59';
+import { ICON, sportIcon } from './icons.js?v=64';
+import { createInstall } from './install.js?v=64';
+import { pop } from './motion.js?v=64';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, sportById } from './sports.js?v=64';
 
 const KEY = 'showedup-onboarding'; // Zwischenstand, falls die Seite neu lädt
 const STEPS = ['name', 'account', 'age', 'goal', 'sports', 'friends'];
@@ -17,6 +18,7 @@ export const AGE_MAX = 120;
 // ctx: { esc, letter, me, people, popular, suggested (beide async), rerender, toast, signup({ name, email, password }), save({ age, goal, favorites }) }
 export function createOnboarding({ esc, letter, me, people, popular, suggested, rerender, toast, signup, save }) {
   let ob = null;
+  const install = createInstall({ esc, toast, rerender });
   const remember = () => { if (ob.id) try { sessionStorage.setItem(KEY, JSON.stringify(ob)); } catch { /* egal */ } };
   function forget() { ob = null; try { sessionStorage.removeItem(KEY); } catch { /* egal */ } }
   function begin() {
@@ -108,6 +110,7 @@ export function createOnboarding({ esc, letter, me, people, popular, suggested, 
   return {
     forget,
     html() {
+      if (!me() && !ob?.step && install.needed()) return install.html(); // noch kein Konto: erst das Icon
       begin();
       const back = ob.step !== SIGNED_IN; // zurück vor das Konto geht nicht, vom Namen geht es zum Anmelden
       return `<form class="onb" data-form="onboarding" data-step="${ob.step}" novalidate>
@@ -135,6 +138,7 @@ export function createOnboarding({ esc, letter, me, people, popular, suggested, 
       if (el.name === 'onb_people') filter(el.closest('.onb'), el.value);
     },
     act(a, { id, n }) {
+      if (install.act(a)) return;
       if (a === 'onb-back') { go(-1); return; }
       if (a === 'onb-goal') ob.goal = Number(n);
       if (a === 'onb-group') ob.open = ob.open === id ? null : id;
