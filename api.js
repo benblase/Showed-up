@@ -105,6 +105,7 @@ export function createSupabaseApi(cfg) {
       if (error?.code === 'invalid_credentials') throw new Error('E-Mail oder Passwort stimmt nicht.');
       if (error) throw error;
       const id = await myProfile();
+      if (!id && await this.closedUntil()) return null; // Konto abgeschaltet, die App bietet das Zurückholen an
       if (!id) { await this.logout(); throw new Error('Zu dieser E-Mail gibt es kein Profil.'); }
       return id;
     },
@@ -116,6 +117,21 @@ export function createSupabaseApi(cfg) {
     async logout() {
       localStorage.removeItem(ME);
       await sb.auth.signOut({ scope: 'local' });
+    },
+    // Eigenes Konto: abschalten (endgültig gelöscht wird es 30 Tage später) und bis dahin zurückholen
+    // closedUntil: Tag der endgültigen Löschung, null bei einem normalen Konto
+    async closedUntil() {
+      const { data } = await sb.auth.getSession();
+      return data.session ? check(await sb.rpc('closed_until')) : null;
+    },
+    async closeAccount() {
+      const until = check(await sb.rpc('close_account'));
+      localStorage.removeItem(ME);
+      return until;
+    },
+    async restoreAccount() {
+      check(await sb.rpc('restore_account'));
+      return myProfile();
     },
     async getProfiles() {
       return check(await sb.from('profiles').select('id, display_name, weekly_goal, year_goals, categories, favorites, onboarded_at, created_at').order('created_at').order('id'));

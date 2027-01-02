@@ -1,16 +1,16 @@
-import { createSupabaseApi } from './api.js?v=57';
-import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=57';
-import { ICON, sportIcon } from './icons.js?v=57';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=57';
-import { STATUS, goalChart, goalTrack, nextStop, outlook, suggest, yearSoFar } from './goal.js?v=57';
-import { createPhotos } from './photos.js?v=57';
-import { createChallenges } from './challenges.js?v=57';
-import { pointsFor } from './points.js?v=57';
-import { glide, leave, pop, slide } from './motion.js?v=57';
-import { createOnboarding, AGE_MAX } from './onboarding.js?v=57';
-import { startTour, exampleData } from './tour.js?v=57';
+import { createSupabaseApi } from './api.js?v=58';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=58';
+import { ICON, sportIcon } from './icons.js?v=58';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=58';
+import { STATUS, goalChart, goalTrack, nextStop, outlook, suggest, yearSoFar } from './goal.js?v=58';
+import { createPhotos } from './photos.js?v=58';
+import { createChallenges } from './challenges.js?v=58';
+import { pointsFor } from './points.js?v=58';
+import { glide, leave, pop, slide } from './motion.js?v=58';
+import { createOnboarding, AGE_MAX } from './onboarding.js?v=58';
+import { startTour, exampleData } from './tour.js?v=58';
 
-const VERSION = '1.30.0';
+const VERSION = '1.31.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -354,6 +354,7 @@ const scrollTop = () => { const el = document.getElementById('scroll'); if (el) 
 function render() {
   if (!api) { drawPlain(setupView()); return; }
   if (!state.ready) { drawPlain('<div class="center"><div class="logo-big">Showed Up</div></div>'); return; }
+  if (state.closed) { drawPlain(closedView()); return; }
   if (!state.user && !state.signup) { drawPlain(loginView()); return; }
   if (!state.user || isNew()) {
     const restore = onboarding.keep($app);
@@ -486,6 +487,33 @@ function loginView() {
     <button class="btn outline block first" data-action="auth-mode">Neu hier? Konto erstellen</button></div>`;
 }
 
+// Konto löschen: sofort aus, 30 Tage später ist alles endgültig weg. Bis dahin holt man es hier zurück.
+const fullDate = (d) => fmtDate(new Date(d), { day: 'numeric', month: 'long', year: 'numeric' });
+function closedView() {
+  const over = new Date(state.closed) <= new Date();
+  return `<div class="auth">
+    <div class="logo-big">Showed Up</div>
+    <section class="card closed"><h2>Dein Konto ist ausgeschaltet</h2>
+      <p>${over ? 'Deine Daten werden gerade endgültig gelöscht.' : `Am ${fullDate(state.closed)} werden alle deine Daten endgültig gelöscht.`}</p>
+      ${over ? '' : '<button class="btn primary block" data-action="account-restore">Konto zurückholen</button>'}
+      ${api.demo ? '' : '<button class="btn ghost block" data-action="logout">Abmelden</button>'}
+    </section></div>`;
+}
+function closeAccountSheet() {
+  openSheet(`<div class="request">
+      <h2>Konto löschen?</h2>
+      <p>Dein Konto ist sofort aus und niemand sieht dich mehr. Am ${fullDate(addDays(new Date(), 30))} werden alle Trainings, Fotos, Kommentare und Freundschaften endgültig gelöscht.</p>
+      <p>Bis dahin kannst du dich anmelden und es zurückholen.</p>
+      <button class="btn ghost danger block" data-action="account-close">Konto löschen</button>
+      <button class="btn primary block" data-action="close-sheet">Behalten</button></div>`);
+}
+function showClosed(until) {
+  signedOut();
+  state.closed = until;
+  state.ready = true;
+  render();
+}
+
 // Profilbild oder Anfangsbuchstabe
 function avatar(id, cls = '') {
   const path = state.avatars[id];
@@ -498,9 +526,12 @@ const timer = (s) => `<span class="timer" data-start="${s.started_at}">0:00:00</
 // Alle, die dabei waren: wer eingetragen hat zuerst
 // Zugeordnet wird über die ID (details.with_ids), nie über den Namen. Ohne Freundschaft bleibt es beim Namen.
 const isVisible = (id) => state.profiles.some((p) => p.id === id);
+// Verknüpft, aber nicht mehr in der Personenliste: das Konto ist gelöscht, der Name wird nicht mehr gezeigt
+const isGone = (id) => Boolean(id) && state.people.length > 0 && !isVisible(id) && !state.people.some((p) => p.id === id);
+const goneIn = (s) => (s.details?.with || []).filter((_, i) => isGone(s.details.with_ids?.[i]));
 function peopleIn(s) {
   const ids = s.details?.with_ids || [];
-  const list = [{ id: s.user_id, name: nameOf(s.user_id) }, ...(s.details?.with || []).map((name, i) => (isVisible(ids[i]) ? { id: ids[i], name: nameOf(ids[i]) } : { id: null, name }))];
+  const list = [{ id: s.user_id, name: nameOf(s.user_id) }, ...(s.details?.with || []).map((name, i) => (isVisible(ids[i]) ? { id: ids[i], name: nameOf(ids[i]) } : { id: isGone(ids[i]) ? 'gone' : null, name }))].filter((p) => p.id !== 'gone');
   return list.filter((p, i) => list.findIndex((x) => x.id === p.id && x.name === p.name) === i);
 }
 const peopleOf = (s) => peopleIn(s).map((p) => p.name);
@@ -1495,6 +1526,7 @@ function profileView({ view = 'photos' }) {
       <button class="btn primary block">Speichern</button>
     </form>
     ${api.demo ? '' : '<button class="btn ghost block" data-action="logout">Abmelden</button>'}
+    <button class="link account-close" data-action="account-close-ask">Konto löschen</button>
     <div class="version">Showed Up ${VERSION}</div>`}`;
   return { title: 'Profil', html };
 }
@@ -1664,11 +1696,12 @@ function sessionSheet(mode, id, day) {
   const sport = src ? src.sport : null; // beim Nachtragen zuerst wählen
   form = {
     mode, session: src, photo: null, noPhoto: false, previewUrl: null, sport, workout: [...(d.workout || [])], variant: d.variant || null, added: { workout: [], variant: [] }, catEdit: false,
-    start, dur: Math.min(24 * 60 - 1, dur), noClock: Boolean(d.no_clock), days, with: mode === 'edit' ? peopleOf(src).slice(1) : [], companions: companionsOf(uid),
+    start, dur: Math.min(24 * 60 - 1, dur), noClock: Boolean(d.no_clock), days, with: mode === 'edit' ? [...peopleOf(src).slice(1), ...goneIn(src)] : [], companions: companionsOf(uid),
     km: mode === 'edit' ? Number(d.distance_km) || 0 : lastKm(sport),
     steps: Math.max(MIN_STEPS, stepsOf({ details: d })),
   };
-  for (const n of form.with) if (!form.companions.includes(n)) form.companions.push(n);
+  const gone = mode === 'edit' ? goneIn(src) : []; // bleiben im Training stehen, falls das Konto zurückkommt
+  for (const n of form.with) if (!gone.includes(n) && !form.companions.includes(n)) form.companions.push(n);
   const oldPhoto = mode === 'edit' && src.photo_path;
 
   openSheet(`<form data-form="session" novalidate>
@@ -2111,7 +2144,7 @@ function signedOut() {
   try { localStorage.removeItem(CACHE); } catch { /* egal */ }
   photos.clear();
   onboarding.forget();
-  Object.assign(state, { user: null, age: undefined, profiles: [], people: [], histories: {}, signup: false, sessions: [], reactions: [], comments: [], avatars: {}, tab: 'home', feedCount: FEED_FIRST, loadError: null, statsAnchor: null, monthsOpen: false, pages: [] });
+  Object.assign(state, { user: null, closed: null, age: undefined, profiles: [], people: [], histories: {}, signup: false, sessions: [], reactions: [], comments: [], avatars: {}, tab: 'home', feedCount: FEED_FIRST, loadError: null, statsAnchor: null, monthsOpen: false, pages: [] });
   state.rev++;
   if ($sheet.classList.contains('open')) closeSheet();
   render();
@@ -2160,6 +2193,13 @@ async function load() {
       rev = state.rev;
       [profiles, sessions, social, people, histories] = await Promise.all([api.getProfiles(), api.listSessions(since), loadSocial(), loadPeople(), loadHistories()]);
       if (state.user !== user || tour) return;
+      if (!profiles.some((p) => p.id === user.id)) { // auf einem anderen Gerät gelöscht
+        const until = await api.closedUntil();
+        if (state.user !== user) return;
+        if (until) showClosed(until);
+        else { await api.logout(); signedOut(); }
+        return;
+      }
     } while (rev !== state.rev);
     const fresh = {
       profiles: keepSame(state.profiles, profiles, (x) => x.id),
@@ -2323,6 +2363,24 @@ async function onAction(el, x) {
     signedOut();
     return;
   }
+  if (a === 'account-close-ask') { closeAccountSheet(); return; }
+  if (a === 'account-close') {
+    await run(async () => {
+      await refreshing; // ein laufendes Laden soll die Anmeldung nicht durcheinanderbringen
+      showClosed(await api.closeAccount());
+    });
+    return;
+  }
+  if (a === 'account-restore') {
+    await run(async () => {
+      const id = await api.restoreAccount();
+      signedOut();
+      state.user = { id };
+      goTab('home');
+      await refreshNow();
+    }, 'Dein Konto ist wieder da.');
+    return;
+  }
   if (a === 'start') { startSheet(); return; }
   if (a === 'sport') {
     if (form) { pickSport(el.dataset.sport); pop($sheet.querySelector('.sport-head'), 0.94); return; }
@@ -2470,6 +2528,7 @@ async function onSubmit(formEl) {
   if (kind === 'login') {
     await run(async () => {
       const id = await api.login(f.get('email').trim().toLowerCase(), f.get('password'));
+      if (!id) { showClosed(await api.closedUntil()); return; }
       state.user = { id };
       goTab('home');
       await refresh();
@@ -2602,11 +2661,12 @@ setInterval(async () => {
 // ---------- Start ----------
 async function init() {
   if (!api) { render(); return; }
-  api.onSignedOut?.(() => { if (state.user) signedOut(); });
+  api.onSignedOut?.(() => { if (state.user || state.closed) signedOut(); });
   state.signup = Boolean(api.startWithSignup);
   try {
     const id = api.rememberedUser?.() || await api.currentUser();
     if (id) state.user = { id };
+    else if (!state.signup) state.closed = await api.closedUntil();
   } catch (e) {
     state.loadError = errMsg(e);
   }

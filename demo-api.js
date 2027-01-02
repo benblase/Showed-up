@@ -1,6 +1,6 @@
 // Demo-Modus (?demo): gleiche Schnittstelle wie api.js, Daten nur lokal im Browser.
 // Zum Ausprobieren ohne Supabase. Fotos bleiben nur bis zum Neuladen erhalten.
-import { SPORT_PATHS } from './icons.js?v=57';
+import { SPORT_PATHS } from './icons.js?v=58';
 
 const NEW = new URLSearchParams(location.search).get('demo') === 'neu'; // ?demo=neu: Registrierung, Onboarding und Führung
 const KEY = `showedup-demo-v8${NEW ? '-neu' : ''}`;
@@ -101,6 +101,10 @@ export function createDemoApi() {
 
   return {
     demo: true,
+    async currentUser() { return (NEW && !db.signed) || db.closed ? null : ME; }, // Demo startet direkt als Ben
+    async closedUntil() { return db.closed || null; },
+    async closeAccount() { await wait(); db.closed = new Date(Date.now() + 30 * 864e5).toISOString(); save(); return db.closed; },
+    async restoreAccount() { await wait(); delete db.closed; save(); return ME; },
     async getAge() { return db.age ?? null; },
     async saveAge(id, age) { await wait(); db.age = age; save(); },
     startWithSignup: NEW && !db.signed,
@@ -118,7 +122,6 @@ export function createDemoApi() {
     async askFriend(id) { await wait(); relate(id, 'sent'); },
     async answerFriend(id, accept) { await wait(); relate(id, accept ? 'friend' : 'none'); },
     async removeFriend(id) { await wait(); relate(id, 'none'); },
-    async currentUser() { return NEW && !db.signed ? null : ME; }, // Demo startet direkt als Ben
     async updateProfile(id, patch) { Object.assign(db.profiles.find((p) => p.id === id), patch); save(); },
     async avatars() { return { ...avatars }; },
     async setAvatar(id, blob) { if (blob) avatars[id] = storePhoto(blob); else delete avatars[id]; return avatars[id]; },
