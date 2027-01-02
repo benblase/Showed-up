@@ -1,16 +1,16 @@
-import { createSupabaseApi } from './api.js?v=60';
-import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=60';
-import { ICON, sportIcon } from './icons.js?v=60';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=60';
-import { STATUS, goalChart, goalTrack, nextStop, outlook, suggest, yearSoFar } from './goal.js?v=60';
-import { createPhotos } from './photos.js?v=60';
-import { createChallenges } from './challenges.js?v=60';
-import { pointsFor } from './points.js?v=60';
-import { glide, leave, pop, slide } from './motion.js?v=60';
-import { createOnboarding, AGE_MAX } from './onboarding.js?v=60';
-import { startTour, exampleData } from './tour.js?v=60';
+import { createSupabaseApi } from './api.js?v=61';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=61';
+import { ICON, sportIcon } from './icons.js?v=61';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=61';
+import { STATUS, goalChart, goalTrack, nextStop, outlook, suggest, yearSoFar } from './goal.js?v=61';
+import { createPhotos } from './photos.js?v=61';
+import { createChallenges } from './challenges.js?v=61';
+import { pointsFor } from './points.js?v=61';
+import { glide, leave, pop, slide } from './motion.js?v=61';
+import { createOnboarding, AGE_MAX } from './onboarding.js?v=61';
+import { startTour, exampleData } from './tour.js?v=61';
 
-const VERSION = '1.31.2';
+const VERSION = '1.33.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -30,7 +30,7 @@ const FEED_MORE = 10; // so viele kommen beim Scrollen jeweils dazu, FEED_AHEAD 
 const FEED_AHEAD = 7000;
 
 const state = {
-  ready: false, user: null, profiles: [], people: [], histories: {}, signup: false, sessions: [], reactions: [], comments: [], avatars: {}, rev: 0,
+  ready: false, user: null, profiles: [], people: [], histories: {}, crews: {}, signup: false, sessions: [], reactions: [], comments: [], avatars: {}, rev: 0,
   tab: 'home', pages: [], busy: false, loadError: null, feedCount: FEED_FIRST,
 };
 const $app = document.getElementById('app');
@@ -1397,6 +1397,7 @@ function personView({ id, view = 'photos' }) {
       ${metric('Diese Woche', `${daysShowed(id, ws, addDays(ws, 7)).size}/${goalOf(id)}`)}
       ${metric('Serie', `${streak} ${streak === 1 ? 'Woche' : 'Wochen'}`)}
     </section>
+    ${friendCrew(id)}
     ${profileTabs(view, ['stats', 'Statistik'])}
     ${view === 'photos' ? photoGrid(id) : `${statsView()}
     ${recentCard(id)}`}`;
@@ -1412,6 +1413,43 @@ function friendsButton() {
 const letter = (name) => `<span class="avatar guest">${esc(name.slice(0, 1))}</span>`;
 // Zeile mit „Entfernen“: auf der Freunde-Seite beim Bearbeiten und in den Einstellungen
 const removeRow = (p) => `<div class="row">${avatar(p.id)}<span>${esc(p.display_name)}</span><button class="btn ghost sm danger" data-action="friend-remove" data-id="${p.id}" aria-label="Freundschaft mit ${esc(p.display_name)} beenden">Entfernen</button></div>`;
+const friendRow = (p) => `<button class="row" data-action="person" data-id="${p.id}">${avatar(p.id)}<span>${esc(p.display_name)}</span><b>${ICON.next}</b></button>`;
+const askedRow = (p) => `<div class="row">${letter(p.display_name)}<span>${esc(p.display_name)}</span>
+      <button class="btn ghost sm" data-action="friend-answer" data-id="${p.id}" aria-label="${esc(p.display_name)} ablehnen">Ablehnen</button>
+      <button class="btn primary sm" data-action="friend-answer" data-accept="1" data-id="${p.id}" aria-label="${esc(p.display_name)} annehmen">Annehmen</button></div>`;
+const otherRow = (p) => `<div class="row">${letter(p.display_name)}<span>${esc(p.display_name)}</span>${p.relation === 'sent'
+    ? `<button class="btn ghost sm" data-action="friend-remove" data-id="${p.id}" aria-label="Anfrage an ${esc(p.display_name)} zurückziehen">Angefragt</button>`
+    : `<button class="btn primary sm" data-action="friend-ask" data-id="${p.id}" aria-label="${esc(p.display_name)} zur Crew hinzufügen">Zur Crew hinzufügen</button>`}</div>`;
+// Crew einer befreundeten Person: erst gemeinsame Freunde, dann die übrigen, zuletzt man selbst
+const CREW_FIRST = 3;
+function crewRows(id) {
+  const ids = new Set(state.crews[id] || []);
+  const shared = state.profiles.filter((p) => p.id !== state.user.id && ids.has(p.id));
+  const others = state.people.filter((p) => ids.has(p.id) && !isVisible(p.id));
+  const own = me();
+  return [...shared.map(friendRow), ...others.map((p) => (p.relation === 'received' ? askedRow(p) : otherRow(p))),
+    ...(own && ids.has(own.id) ? [`<button class="row" data-action="profile">${avatar(own.id)}<span>${esc(own.display_name)}</span><b>${ICON.next}</b></button>`] : [])];
+}
+const crewTitle = (id) => `${esc(nameOf(id))}${/[sßxz]$/i.test(nameOf(id)) ? '’' : 's'} Crew`;
+function friendCrew(id) {
+  const rows = crewRows(id);
+  if (!rows.length) return '';
+  return `<h3 class="section">${crewTitle(id)}</h3><section class="card list friends">${rows.slice(0, CREW_FIRST).join('')}
+    ${rows.length > CREW_FIRST ? `<button class="row crew-all" data-action="crew" data-id="${id}">Alle ${rows.length} anzeigen</button>` : ''}</section>`;
+}
+function crewSheet(id) {
+  openSheet(`<div class="sheet-bar"><button type="button" class="link" data-action="close-sheet">Schließen</button><h2>${crewTitle(id)}</h2><span></span></div>
+    <section class="card list friends" id="crew-list" data-id="${id}">${crewRows(id).join('')}</section>`);
+}
+// Nach einer Anfrage aus dem Overlay den neuen Stand zeigen
+function drawCrew() {
+  const el = document.getElementById('crew-list');
+  if (!el) return;
+  const rows = crewRows(el.dataset.id);
+  if (!rows.length) { closeSheet(); return; }
+  el.innerHTML = rows.join('');
+  photos.fill(el);
+}
 // Die Suche steht als eigener Abschnitt davor und bleibt beim Neuzeichnen stehen, sonst ginge die Tastatur zu
 function friendsView({ q = '', edit = false }) {
   const plain = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -1421,16 +1459,10 @@ function friendsView({ q = '', edit = false }) {
   const others = state.people.filter((p) => p.relation === 'sent' || p.relation === 'none').filter(hit);
   const block = (title, rows, link = '') => (rows.length ? `${link ? `<div class="section-head"><h3 class="section">${title}</h3>${link}</div>` : `<h3 class="section">${title}</h3>`}<section class="card list friends">${rows.join('')}</section>` : '');
   const html = `<label class="search">${ICON.search}<input type="search" name="people" placeholder="Name suchen" aria-label="Name suchen" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search"></label>
-    ${block('Anfragen', asked.map((p) => `<div class="row">${letter(p.display_name)}<span>${esc(p.display_name)}</span>
-      <button class="btn ghost sm" data-action="friend-answer" data-id="${p.id}" aria-label="${esc(p.display_name)} ablehnen">Ablehnen</button>
-      <button class="btn primary sm" data-action="friend-answer" data-accept="1" data-id="${p.id}" aria-label="${esc(p.display_name)} annehmen">Annehmen</button></div>`))}
-    ${block('Deine Crew', friends.map((p) => (edit
-    ? removeRow(p)
-    : `<button class="row" data-action="person" data-id="${p.id}">${avatar(p.id)}<span>${esc(p.display_name)}</span><b>${ICON.next}</b></button>`)),
+    ${block('Anfragen', asked.map(askedRow))}
+    ${block('Deine Crew', friends.map(edit ? removeRow : friendRow),
     `<button class="link" data-action="friends-edit">${edit ? 'Fertig' : 'Bearbeiten'}</button>`)}
-    ${block('Alle Accounts', others.map((p) => `<div class="row">${letter(p.display_name)}<span>${esc(p.display_name)}</span>${p.relation === 'sent'
-    ? `<button class="btn ghost sm" data-action="friend-remove" data-id="${p.id}" aria-label="Anfrage an ${esc(p.display_name)} zurückziehen">Angefragt</button>`
-    : `<button class="btn primary sm" data-action="friend-ask" data-id="${p.id}" aria-label="${esc(p.display_name)} zur Crew hinzufügen">Zur Crew hinzufügen</button>`}</div>`))}
+    ${block('Alle Accounts', others.map(otherRow))}
     ${q.trim() && !asked.length && !friends.length && !others.length ? '<section class="card no-hit">Niemand mit diesem Namen</section>' : ''}
     ${q.trim() ? '' : `${others.length ? '' : '<h3 class="section">Alle Accounts</h3>'}<button class="btn outline block" data-action="invite">${ICON.plus}Freunde in die App einladen</button>`}`;
   return { title: 'Freunde', html };
@@ -2110,8 +2142,8 @@ function writeCache() {
   clearTimeout(cacheTimer);
   cacheTimer = null;
   if (api.demo || !state.user || tour) return;
-  const { profiles, people, histories, sessions, reactions, comments, avatars } = state;
-  try { localStorage.setItem(CACHE, JSON.stringify({ user: state.user.id, profiles, people, histories, sessions, reactions, comments, avatars })); } catch { /* Speicher voll: dann ohne */ }
+  const { profiles, people, histories, crews, sessions, reactions, comments, avatars } = state;
+  try { localStorage.setItem(CACHE, JSON.stringify({ user: state.user.id, profiles, people, histories, crews, sessions, reactions, comments, avatars })); } catch { /* Speicher voll: dann ohne */ }
 }
 // Gesammelt schreiben, damit es kein Antippen ausbremst
 function saveCache() { clearTimeout(cacheTimer); cacheTimer = setTimeout(writeCache, 500); }
@@ -2120,7 +2152,7 @@ function loadCache() {
   try {
     const c = JSON.parse(localStorage.getItem(CACHE));
     if (!c || c.user !== state.user.id || !c.profiles.length) return false;
-    Object.assign(state, { profiles: c.profiles, people: c.people || [], histories: c.histories || {}, sessions: c.sessions, reactions: c.reactions || [], comments: c.comments || [], avatars: c.avatars || {} });
+    Object.assign(state, { profiles: c.profiles, people: c.people || [], histories: c.histories || {}, crews: c.crews || {}, sessions: c.sessions, reactions: c.reactions || [], comments: c.comments || [], avatars: c.avatars || {} });
     return true;
   } catch { return false; }
 }
@@ -2129,7 +2161,7 @@ function signedOut() {
   try { localStorage.removeItem(CACHE); } catch { /* egal */ }
   photos.clear();
   onboarding.forget();
-  Object.assign(state, { user: null, age: undefined, profiles: [], people: [], histories: {}, signup: false, sessions: [], reactions: [], comments: [], avatars: {}, tab: 'home', feedCount: FEED_FIRST, loadError: null, statsAnchor: null, monthsOpen: false, pages: [] });
+  Object.assign(state, { user: null, age: undefined, profiles: [], people: [], histories: {}, crews: {}, signup: false, sessions: [], reactions: [], comments: [], avatars: {}, tab: 'home', feedCount: FEED_FIRST, loadError: null, statsAnchor: null, monthsOpen: false, pages: [] });
   state.rev++;
   if ($sheet.classList.contains('open')) closeSheet();
   render();
@@ -2149,6 +2181,9 @@ function dropSession(id) {
 // Reaktionen und Kommentare sind Beiwerk: klappt das Laden nicht, bleibt der letzte Stand stehen
 async function loadHistories() {
   try { return (await api.histories()) || {}; } catch (e) { console.warn('Frühere Zahlen nicht geladen', e); return state.histories; }
+}
+async function loadCrews() {
+  try { return (await api.crews()) || {}; } catch (e) { console.warn('Crews nicht geladen', e); return state.crews; }
 }
 async function loadSocial() {
   try { return await api.listSocial(); } catch (e) { console.warn('Reaktionen und Kommentare nicht geladen', e); return {}; }
@@ -2173,10 +2208,10 @@ async function load() {
   const user = state.user;
   try {
     const since = '2000-01-01T00:00:00Z'; // alle Sessions (für Statistik früherer Monate und Jahre)
-    let rev, profiles, sessions, social, people, histories;
+    let rev, profiles, sessions, social, people, histories, crews;
     do { // währenddessen etwas gespeichert? Dann ist die Antwort veraltet
       rev = state.rev;
-      [profiles, sessions, social, people, histories] = await Promise.all([api.getProfiles(), api.listSessions(since), loadSocial(), loadPeople(), loadHistories()]);
+      [profiles, sessions, social, people, histories, crews] = await Promise.all([api.getProfiles(), api.listSessions(since), loadSocial(), loadPeople(), loadHistories(), loadCrews()]);
       if (state.user !== user || tour) return;
     } while (rev !== state.rev);
     const fresh = {
@@ -2186,6 +2221,7 @@ async function load() {
       people: keepSame(state.people, people, (x) => x.id),
       comments: keepSame(state.comments, social.comments || state.comments, (x) => x.id),
     };
+    if (JSON.stringify(crews) !== JSON.stringify(state.crews)) fresh.crews = crews;
     if (JSON.stringify(histories) !== JSON.stringify(state.histories)) {
       fresh.histories = histories;
       if (fresh.sessions === state.sessions) fresh.sessions = [...fresh.sessions]; // Zwischenergebnisse hängen an dieser Liste
@@ -2200,6 +2236,7 @@ async function load() {
   // Beim Tippen im Profil nicht dazwischenfunken
   if (!typing()) render();
   drawComments();
+  drawCrew();
   let unseen = false;
   try { unseen = localStorage.getItem(TOUR) === user.id; } catch { /* egal */ }
   if (unseen && !state.loadError) { openTour(); return; }
@@ -2289,6 +2326,7 @@ async function onAction(el, x) {
     return;
   }
   if (a === 'live') { liveSheet(); return; }
+  if (a === 'crew') { crewSheet(el.dataset.id); return; }
   if (a === 'profile') { openPage({ kind: 'profile', view: el.dataset.v }); return; }
   if (a === 'profile-view') { topPage().view = el.dataset.v; slide(() => stage().querySelector('.profile-tabs .on'), render); return; }
   if (a === 'post') { openPage({ kind: 'post', id: el.dataset.id }); return; }
