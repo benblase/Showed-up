@@ -1,13 +1,13 @@
-import { createSupabaseApi } from './api.js?v=48';
-import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=48';
-import { ICON, sportIcon } from './icons.js?v=48';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=48';
-import { STATUS, goalChart, outlook, suggest, yearSoFar } from './goal.js?v=48';
-import { createPhotos } from './photos.js?v=48';
-import { createChallenges } from './challenges.js?v=48';
-import { glide, leave, pop, slide } from './motion.js?v=48';
+import { createSupabaseApi } from './api.js?v=49';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=49';
+import { ICON, sportIcon } from './icons.js?v=49';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=49';
+import { STATUS, goalChart, outlook, suggest, yearSoFar } from './goal.js?v=49';
+import { createPhotos } from './photos.js?v=49';
+import { createChallenges } from './challenges.js?v=49';
+import { glide, leave, pop, slide } from './motion.js?v=49';
 
-const VERSION = '1.22.1';
+const VERSION = '1.22.2';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -1653,19 +1653,24 @@ function companionsOf(uid) {
 }
 const chipKey = (el) => el.dataset.value || '+';
 const joinNames = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} und ${a[a.length - 1]}`);
+// Crew mit Bild (wird mit dem Konto verknüpft), eingetippte Namen ohne
 function renderWithChips() {
   const box = document.getElementById('with-chips');
   if (!box) return;
-  glide(box, '.chip', chipKey, () => { box.innerHTML = form.companions.map((n) => `<button type="button" class="chip ${form.with.includes(n) ? 'on' : ''}" data-action="chip" data-group="with" data-value="${esc(n)}">${esc(n)}</button>`).join('')
-    + addChip('with', '+ Person', 'Person hinzufügen'); });
+  glide(box, '.chip', chipKey, () => { box.innerHTML = form.companions.map((n) => {
+    const p = state.profiles.find((x) => x.id !== state.user.id && x.display_name === n);
+    return `<button type="button" class="chip ${p ? 'crew-chip' : ''} ${form.with.includes(n) ? 'on' : ''}" data-action="chip" data-group="with" data-value="${esc(n)}">${p ? avatar(p.id, 'sm') : ''}${esc(n)}</button>`;
+  }).join('') + addChip('with', '+ Name eintippen', 'Person ohne Konto eintippen'); });
+  photos.fill(box);
 }
 // Eingabefeld in Chip-Form am Ende einer Auswahl
 const addChip = (group, text, label) => `<span class="chip chip-add" data-v="${text}"><input name="${group}_new" size="1" maxlength="30" placeholder="${text}" aria-label="${label}" autocomplete="off" enterkeyhint="done"></span>`;
 const ADD = { with_new: addWith, workout_new: () => addOwn('workout'), variant_new: () => addOwn('variant') };
 function addWith() {
   const input = $sheet.querySelector('input[name=with_new]');
-  const n = input?.value.trim();
-  if (!n) return;
+  const typed = input?.value.trim();
+  if (!typed) return;
+  const n = form.companions.find((c) => sameText(c, typed)) || typed; // „lena“ wählt Lena aus der Crew
   if (!form.companions.includes(n)) form.companions.push(n);
   if (!form.with.includes(n)) form.with.push(n);
   renderWithChips();
