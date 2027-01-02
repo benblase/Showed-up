@@ -1,8 +1,9 @@
 // Demo-Modus (?demo): gleiche Schnittstelle wie api.js, Daten nur lokal im Browser.
 // Zum Ausprobieren ohne Supabase. Fotos bleiben nur bis zum Neuladen erhalten.
-import { SPORT_PATHS } from './icons.js?v=56';
+import { SPORT_PATHS } from './icons.js?v=58';
 
-const KEY = 'showedup-demo-v8';
+const NEW = new URLSearchParams(location.search).get('demo') === 'neu'; // ?demo=neu: Registrierung, Onboarding und Führung
+const KEY = `showedup-demo-v8${NEW ? '-neu' : ''}`;
 const ME = 'demo-ben';
 const PARTNER = 'demo-lena';
 
@@ -40,6 +41,11 @@ function seed() {
       }
     }
   }
+  if (NEW) { // neues Konto: nichts Eigenes, noch keine Crew
+    profiles[0].onboarded_at = null;
+    const people = [['demo-ben-2', 'Ben'], [PARTNER, 'Lena'], ['demo-ozan', 'Ozan'], ['demo-henna', 'Henna'], ['demo-bani', 'Bani'], ['demo-arista', 'Arista']];
+    return { profiles: [profiles[0]], sessions: [], people: people.map(([id, display_name]) => ({ id, display_name, relation: 'none' })), reactions: [], comments: [] };
+  }
   const pStart = new Date(now.getTime() - 38 * 60000);
   sessions.push({ id: crypto.randomUUID(), user_id: PARTNER, started_at: pStart.toISOString(), ended_at: null, sport: 'gym', details: {}, note: null, photo_path: null });
   return { profiles, sessions };
@@ -63,6 +69,7 @@ function placeholder(sport) {
 export function createDemoApi() {
   let db;
   try { db = JSON.parse(localStorage.getItem(KEY)) || seed(); } catch { db = seed(); }
+  if (NEW && (!db.signed || db.profiles[0].onboarded_at)) db = seed(); // beim nächsten Öffnen wieder von vorn
   if (!db.reactions) { // ein paar Beispiele an den neuesten Sessions
     const at = (uid) => db.sessions.filter((s) => s.user_id === uid && s.ended_at).sort((a, b) => b.started_at.localeCompare(a.started_at))[0]?.id;
     const now = new Date().toISOString();
@@ -96,13 +103,22 @@ export function createDemoApi() {
     demo: true,
     async getAge() { return db.age ?? null; },
     async saveAge(id, age) { await wait(); db.age = age; save(); },
+    startWithSignup: NEW && !db.signed,
+    async signup(email, password, name) {
+      await wait();
+      if (db.people.some((p) => p.display_name.toLowerCase() === name.toLowerCase())) throw Object.assign(new Error('Den Namen gibt es schon. Nimm zum Beispiel einen Buchstaben dazu.'), { status: 'name_taken' });
+      db.profiles[0].display_name = name; db.signed = true; save();
+      return ME;
+    },
+    async suggestedPeople() { return db.people.filter((p) => p.relation === 'none').map((p) => p.id).slice(0, 5); },
+    async popularSports() { return ['gym', 'run', 'padel', 'yoga', 'bike', 'swim']; },
     async getProfiles() { await wait(); return structuredClone(db.profiles.filter((p) => friends().includes(p.id))); },
     async listPeople() { return structuredClone(db.people); },
     async histories() { return {}; },
     async askFriend(id) { await wait(); relate(id, 'sent'); },
     async answerFriend(id, accept) { await wait(); relate(id, accept ? 'friend' : 'none'); },
     async removeFriend(id) { await wait(); relate(id, 'none'); },
-    async currentUser() { return ME; }, // Demo startet direkt als Ben
+    async currentUser() { return NEW && !db.signed ? null : ME; }, // Demo startet direkt als Ben
     async updateProfile(id, patch) { Object.assign(db.profiles.find((p) => p.id === id), patch); save(); },
     async avatars() { return { ...avatars }; },
     async setAvatar(id, blob) { if (blob) avatars[id] = storePhoto(blob); else delete avatars[id]; return avatars[id]; },

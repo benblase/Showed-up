@@ -110,7 +110,7 @@ export function createSupabaseApi(cfg) {
     },
     async signup(email, password, name) {
       const { status } = check(await sb.functions.invoke('signup', { body: { email, password, name } }));
-      if (status !== 'ok') throw new Error(SIGNUP_ERRORS[status] || 'Das hat nicht geklappt. Bitte später erneut versuchen.');
+      if (status !== 'ok') throw Object.assign(new Error(SIGNUP_ERRORS[status] || 'Das hat nicht geklappt. Bitte später erneut versuchen.'), { status });
       return this.login(email, password);
     },
     async logout() {
@@ -118,7 +118,7 @@ export function createSupabaseApi(cfg) {
       await sb.auth.signOut({ scope: 'local' });
     },
     async getProfiles() {
-      return check(await sb.from('profiles').select('id, display_name, weekly_goal, year_goals, categories, favorites, created_at').order('created_at').order('id'));
+      return check(await sb.from('profiles').select('id, display_name, weekly_goal, year_goals, categories, favorites, onboarded_at, created_at').order('created_at').order('id'));
     },
     // Alle in der App: { id, display_name, relation: friend | sent | received | none, since }
     async listPeople() { return check(await sb.rpc('people')); },
@@ -142,6 +142,10 @@ export function createSupabaseApi(cfg) {
     async saveAge(id, age) {
       check(await sb.from('personal').upsert({ profile_id: id, age, age_at: new Date().toISOString().slice(0, 10) }));
     },
+    // Sportarten, die viele machen, beliebteste zuerst
+    async popularSports() { return check(await sb.rpc('popular_sports')); },
+    // Ids für „Bau deine Crew auf“, höchstens fünf
+    async suggestedPeople() { return check(await sb.rpc('suggested_people')); },
 
     // Profilbilder: Dateien avatar-<Zeit>.jpg im eigenen Fotoordner, die neueste gilt
     async avatars(ids) {

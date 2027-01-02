@@ -1,6 +1,6 @@
 /* Showed Up · Tanne, Limette, Weiß
    Tanne (--accent) für Aktivität und Aktionen, Limette (--pop) nur als Glanzpunkt. Alle Farben stehen hier oben. */
-@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=56) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=58) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
 :root {
   --bg: #f4f4f2;
   --surface: #ffffff;
@@ -277,7 +277,6 @@ button.metric:active, .flame:active { opacity: 0.55; }
 .day-head { font-size: 0.95rem; font-weight: 700; color: var(--ink-2); margin: 20px 4px 10px; }
 .post { background: var(--surface); overflow: hidden; margin: 0 -16px 10px; contain: content; }
 .feed-end { height: 1px; }
-.list .post { margin: 0 0 12px; }
 .tab-feed { padding-top: 4px; }
 .tab-feed .live-banner { margin-top: 12px; }
 .post-round { display: grid; justify-items: end; flex: none; line-height: 1.25; }
@@ -346,22 +345,18 @@ header + .post-body { padding-top: 0; }
 .tname { display: flex; align-items: center; gap: 10px; font-weight: 600; }
 
 button.row { width: 100%; border: 0; background: none; text-align: left; }
-.row + button.row, .srow + .srow { border-top: 1px solid var(--line); }
+.row + button.row { border-top: 1px solid var(--line); }
 button.row:active { opacity: 0.55; }
 .row b svg { width: 16px; height: 16px; color: var(--muted); }
 .row b svg { margin-left: 6px; vertical-align: -2px; }
 .seg2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .row > .tname { display: flex; }
 .row .tname > span { display: grid; }
-.srow .row b svg { transition: transform 0.2s; }
-.srow .row[aria-expanded="true"] b svg { transform: rotate(180deg); }
-.srow .post { box-shadow: none; border-radius: 16px; background: var(--surface-2); }
-.srow .post .sicon { background: var(--surface); }
 
 /* Profil */
 .me { display: grid; justify-items: center; gap: 10px; padding: 12px 0 20px; }
 .me h1 { font-family: var(--display); font-size: 1.6rem; font-weight: 800; }
-.me-photo { position: relative; margin: 0; cursor: pointer; }
+.me-photo { position: relative; margin: 0; border-radius: 50%; cursor: pointer; }
 .me-photo i { position: absolute; right: -2px; bottom: -2px; width: 38px; height: 38px; border-radius: 50%; background: var(--ink); color: #fff; display: grid; place-items: center; border: 3px solid var(--bg); }
 .me-photo i svg { width: 18px; height: 18px; }
 label, .field-label { display: block; font-size: 0.86rem; color: var(--ink-2); font-weight: 600; margin-bottom: 14px; }
@@ -539,6 +534,7 @@ button:disabled:active { transform: none; }
   display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 9px 9px 18px; border-radius: 999px;
   background: var(--ink); color: #fff; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22); animation: up 0.28s cubic-bezier(0.2, 0.9, 0.3, 1);
 }
+body:has(.onb) #update, body:has(#tour) #update { display: none; } /* stört dort nur, geladen wird trotzdem */
 #update .btn { background: var(--pop); color: var(--on-pop); flex: none; }
 #update.show + #toast { bottom: calc(var(--safe-bottom) + 160px); }
 #toast.error { background: var(--danger); }
@@ -617,7 +613,6 @@ div.rc-row { pointer-events: none; }
 .react.add { color: var(--ink-2); }
 .react.add svg { width: 21px; height: 21px; }
 .react:active { opacity: 0.55; }
-.list .react:not(.on) { background: var(--surface); }
 .social-comments { display: grid; gap: 5px; width: 100%; margin-top: 8px; padding: 6px 0 0; border: 0; background: none; text-align: left; font-size: 0.95rem; line-height: 1.35; }
 .social-comments span { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .social-comments .more { color: var(--muted); font-weight: 600; }
@@ -723,3 +718,47 @@ button.ch-cover:active { opacity: 0.85; }
 @media (max-width: 359px) { .tabbar button { font-size: 0.62rem; } }
 .sweat { display: inline-flex; align-items: center; gap: 3px; }
 .sweat svg { width: 16px; height: 16px; color: var(--accent); }
+
+/* Onboarding */
+.onb { height: 100%; display: flex; flex-direction: column; max-width: 480px; margin: 0 auto; }
+.onb header { flex: none; display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 14px; min-height: 44px; padding: calc(var(--safe-top) + 10px) 16px 10px; box-sizing: content-box; }
+.onb-bar { display: flex; gap: 6px; }
+.onb-bar i { flex: 1; height: 5px; border-radius: 3px; background: var(--line); }
+.onb-bar i.on { background: var(--accent); }
+.onb main { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 14px 18px 20px; }
+.onb h1 { font-family: var(--display); font-size: 1.9rem; font-weight: 800; line-height: 1.12; margin-bottom: 22px; overflow-wrap: anywhere; text-wrap: balance; }
+.onb footer { flex: none; padding: 8px 18px calc(var(--safe-bottom) + 14px); }
+.onb footer .btn { margin: 0; }
+.onb-note { text-align: center; font-weight: 600; margin: 14px 0 0; }
+input.onb-age { width: 150px; margin: 24px auto 0; padding: 12px; text-align: center; font-family: var(--display); font-size: 3.6rem; font-weight: 800; line-height: 1.1; border-radius: 22px; }
+.onb-goal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 7px; margin-top: 30px; }
+.onb-goal button { border: 0; border-radius: 16px; background: var(--surface); min-height: 64px; padding: 0; font-family: var(--display); font-size: 1.4rem; font-weight: 800; }
+.onb-goal button.on { background: var(--accent); color: #fff; }
+.sport-group em { min-width: 24px; height: 24px; border-radius: 999px; background: var(--accent); color: #fff; font: 700 0.8rem/24px var(--display); text-align: center; }
+.onb .search { margin-bottom: 0; }
+.onb .friends .row { border-top: 0; padding: 9px 0; }
+.onb [hidden] { display: none; }
+.onb-lead { margin: -10px 0 18px; font-size: 1.05rem; line-height: 1.4; }
+input.onb-name { margin: 0; padding: 16px 18px; font-family: var(--display); font-size: 1.5rem; font-weight: 700; border-radius: 18px; }
+.onb main > label:not(.search) { font-size: 1rem; }
+.onb-done svg { color: var(--accent); width: 20px; height: 20px; }
+
+/* Führung: das helle Feld wandert, sein Schatten dunkelt alles andere ab */
+#tour { position: fixed; inset: 0; z-index: 55; overflow: hidden; opacity: 0; transition: opacity 0.25s; cursor: pointer; }
+#tour.on { opacity: 1; }
+#tour.out { opacity: 0; pointer-events: none; }
+.tour-hole { position: absolute; box-shadow: 0 0 0 200vmax rgba(0, 0, 0, 0.1); transition: top 0.45s, left 0.45s, width 0.45s, height 0.45s, border-radius 0.45s; transition-timing-function: cubic-bezier(0.3, 0.9, 0.3, 1); }
+.tour-hole::after { content: ""; position: absolute; inset: 0; border-radius: inherit; animation: tour-pulse 1.8s ease-out infinite; }
+.tour-hole.none::after { display: none; }
+@keyframes tour-pulse { 0% { box-shadow: 0 0 0 0 var(--pop); } 75%, 100% { box-shadow: 0 0 0 12px rgba(197, 240, 74, 0); } }
+.tour-card { position: absolute; left: 16px; right: 16px; max-width: 420px; margin: 0 auto; background: var(--surface); border-radius: 24px; padding: 10px 18px 18px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25); cursor: default; transition: top 0.45s cubic-bezier(0.3, 0.9, 0.3, 1); }
+#tour.first .tour-hole, #tour.first .tour-card { transition: none; }
+.tour-card header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
+.tour-card header em { justify-self: end; padding: 4px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 0.78rem; font-style: normal; font-weight: 700; }
+.tour-x { width: 44px; height: 44px; margin-left: -12px; border: 0; background: none; display: grid; place-items: center; }
+.tour-x svg { transform: rotate(45deg); }
+.tour-dots { display: flex; gap: 5px; }
+.tour-dots i { width: 7px; height: 7px; border-radius: 4px; background: var(--ring); transition: width 0.3s; }
+.tour-dots i.on { width: 18px; background: var(--accent); }
+.tour-text h2 { margin-top: 6px; font-family: var(--display); font-size: 1.35rem; font-weight: 800; line-height: 1.15; overflow-wrap: anywhere; text-wrap: balance; }
+.tour-text p { margin: 8px 0 6px; line-height: 1.4; }

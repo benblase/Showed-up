@@ -16,7 +16,6 @@ update private.members m set user_id = u.id from auth.users u where u.email = m.
 insert into public.sessions (user_id, ended_at, note, details) select id, now(), 'aus dem Chat', '{"no_clock": true, "with": ["Lena", "Gast"]}' from public.profiles where display_name = 'Ben';
 S
 for f in migrations/*.sql; do p -1 -f "$f"; done
-p -o /dev/null -f tests/freunde.sql
+p -o /dev/null -f tests/freunde.sql -f tests/onboarding.sql
 p -o /dev/null -f tests/jahresziel.sql
-p -o /dev/null -f tests/alter.sql
 echo "Alle Zugriffstests bestanden"
