@@ -1,6 +1,6 @@
 /* Showed Up · Tanne, Limette, Weiß
    Tanne (--accent) für Aktivität und Aktionen, Limette (--pop) nur als Glanzpunkt. Alle Farben stehen hier oben. */
-@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=44) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=46) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
 :root {
   --bg: #f4f4f2;
   --surface: #ffffff;
@@ -142,8 +142,8 @@ button.metric:active, .flame:active { opacity: 0.55; }
 .band { background: var(--surface); margin: 0 -16px 16px; padding: 18px 16px; }
 .band-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .band-head h2, .section { font-family: var(--display); font-size: 1.15rem; font-weight: 800; }
-.pill { border: 1.5px solid var(--line); background: none; border-radius: 999px; min-height: 36px; padding: 5px 14px; font-size: 0.86rem; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
-.pill svg { width: 15px; height: 15px; }
+.pill { border: 1.5px solid var(--line); background: none; border-radius: 999px; min-height: 36px; padding: 5px 14px; font-size: 0.86rem; font-weight: 700; display: inline-grid; grid-auto-flow: column; align-items: baseline; align-content: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.pill svg { width: 1.2em; height: 1.2em; margin: 0 -2px 0 -3px; transform: translateY(0.2em); } /* Haken: steht auf der Grundlinie, so hoch wie die Großbuchstaben */
 .pill.done { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
 .streak-row { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; align-items: center; margin: 16px 0 18px; }
 .flame { position: relative; border: 0; background: none; padding: 0; display: grid; justify-items: center; color: var(--pop); }
@@ -594,6 +594,41 @@ div.rc-row { pointer-events: none; }
 .send svg { width: 20px; height: 20px; }
 .row:disabled svg { display: none; }
 button:disabled { cursor: default; }
+
+/* Jahresziel */
+.goal-block { display: grid; gap: 10px; width: 100%; border: 0; background: none; text-align: left; padding: 0; }
+.goal-block:active { opacity: 0.55; }
+.months .goal-block { padding-bottom: 14px; }
+.btn.goal-new { margin-top: 0; }
+.months .goal-new { margin-bottom: 10px; }
+.goal-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.goal-line > span:not(.pill) { font-size: 0.86rem; color: var(--muted); font-weight: 500; }
+.goal-line b { font-family: var(--display); font-weight: 800; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.goal-track { height: 10px; border-radius: 5px; background: var(--surface-2); overflow: hidden; }
+.goal-track i { display: block; height: 100%; min-width: 10px; border-radius: 5px; background: var(--bar); }
+.goal-page .goal-track { margin: 20px 0 10px; }
+.goal-legend { display: flex; gap: 16px; margin: 24px 0 8px; font-size: 0.8rem; font-weight: 500; color: var(--muted); }
+.goal-legend span::before { content: ""; display: inline-block; width: 16px; margin-right: 6px; vertical-align: 3px; border-top: 2px solid var(--accent); }
+.goal-legend .coming::before { border-top-style: dashed; }
+.goal-legend .plan::before { border-color: var(--muted); }
+.goal-chart { display: block; width: 100%; height: auto; fill: none; overflow: visible; }
+.goal-chart path { stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.goal-chart .base { stroke: var(--line); stroke-width: 1; }
+.goal-chart .plan { stroke: var(--muted); stroke-width: 1.5; }
+.goal-chart .coming { stroke-dasharray: 2 5; }
+.goal-chart circle { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
+.goal-chart text { fill: var(--muted); font-size: 11px; font-weight: 500; }
+.goal-chart .end { font-family: var(--display); font-size: 13px; font-weight: 700; }
+.goal-chart .now { fill: var(--ink); }
+.goal-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-top: 12px; }
+.goal-week button { border: 0; border-radius: 14px; min-height: 48px; padding: 0; background: var(--surface-2); font-family: var(--display); font-weight: 800; font-size: 1.1rem; }
+.goal-week button.on { background: var(--accent); color: #fff; }
+.goal-step { justify-content: space-between; margin-top: 12px; }
+.stepper.goal-step input { flex: 1; width: auto; border: 0; background: none; font-family: var(--display); font-size: 3rem; line-height: 1.1; padding: 0; appearance: textfield; -moz-appearance: textfield; }
+.goal-step input::-webkit-inner-spin-button { appearance: none; }
+.chips.goal-tips { justify-content: center; margin: 14px 0 0; }
+.goal-tips .chip:not(.on) { background: var(--surface-2); }
+.goal-step input:focus { box-shadow: none; }
 
 /* Oben links auf Home: eigenes Profil */
 .me-btn { width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; display: grid; }
