@@ -1,12 +1,13 @@
-import { createSupabaseApi } from './api.js?v=46';
-import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=46';
-import { ICON, sportIcon } from './icons.js?v=46';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=46';
-import { STATUS, goalChart, outlook, suggest, yearSoFar } from './goal.js?v=46';
-import { createPhotos } from './photos.js?v=46';
-import { createChallenges } from './challenges.js?v=46';
+import { createSupabaseApi } from './api.js?v=47';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=47';
+import { ICON, sportIcon } from './icons.js?v=47';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=47';
+import { STATUS, goalChart, outlook, suggest, yearSoFar } from './goal.js?v=47';
+import { createPhotos } from './photos.js?v=47';
+import { createChallenges } from './challenges.js?v=47';
+import { pointsFor } from './points.js?v=47';
 
-const VERSION = '1.20.0';
+const VERSION = '1.21.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -301,7 +302,7 @@ function showStage(el) {
 // Inhalt über der unteren Leiste: der gewählte Tab oder die oberste Unterseite.
 // Eine Unterseite ist ein Eintrag { kind, … } in state.pages. PAGES[kind](page) liefert { title, count, html }.
 // Kopf mit Zurück, Wischen zurück und die alte Scrollposition kommen für alle von hier.
-const PAGES = { list: listView, person: personView, friends: friendsView, goal: goalView, profile: profileView, challenge: (page) => challenges.page(page) };
+const PAGES = { list: listView, person: personView, friends: friendsView, goal: goalView, profile: profileView, challenge: (page) => challenges.page(page), points: () => challenges.rules() };
 const topPage = () => state.pages[state.pages.length - 1];
 function openPage(page) {
   if ($sheet.classList.contains('open')) closeSheet();
@@ -744,6 +745,7 @@ function feedMore() {
   if (endedSessions(state.sessions).length > state.feedCount) { cards.set('more', more); watchMore(more.el); } else more.el.remove();
 }
 // Karte einer Session, im Feed und in den Listen der Statistik
+const sweatOf = (s) => pointsFor({ sport: s.sport, mins: minutesOf(s), km: Number(s.details?.distance_km) || 0, steps: stepsOf(s) });
 function postCard(s) {
   const uid = state.user.id;
   const d = s.details || {};
@@ -755,6 +757,8 @@ function postCard(s) {
   if (km && mins && sp.pace) { const p = Math.round((mins / km) * 60); metrics.push(metric('Tempo', `${Math.floor(p / 60)}:${pad(p % 60)} /km`)); }
   if (km && mins && sp.speed) metrics.push(metric('Tempo', `${dec1(km / (mins / 60))} km/h`));
   if (stepsOf(s)) metrics.push(metric('Schritte', fmtSteps(stepsOf(s))));
+  const sweat = sweatOf(s);
+  if (sweat) metrics.push(metric('Sweatpoints', sweat));
   const tags = catTags(s);
   const joined = groupOf(s);
   const round = roundOf(s);
@@ -1370,7 +1374,8 @@ const challenges = createChallenges({
   month: (d) => fmtDate(d, { month: 'long' }),
   score(by, uid, from, to) {
     if (by === 'days') return daysShowed(uid, from, to).size;
-    const list = state.sessions.filter((s) => s.user_id === uid && s.ended_at && s.sport === by && whenOf(s).t >= from && whenOf(s).t < to);
+    const list = state.sessions.filter((s) => s.user_id === uid && s.ended_at && (by === 'sweat' || s.sport === by) && whenOf(s).t >= from && whenOf(s).t < to);
+    if (by === 'sweat') return list.reduce((sum, s) => sum + sweatOf(s), 0);
     return list.reduce((sum, s) => sum + (by === 'run' ? Number(s.details?.distance_km) || 0 : minutesOf(s) / 60), 0);
   },
 });
@@ -2144,6 +2149,7 @@ async function onAction(el, x) {
   if (a === 'live') { liveSheet(); return; }
   if (a === 'profile') { openPage({ kind: 'profile' }); return; }
   if (a === 'challenge') { openPage({ kind: 'challenge', id: el.dataset.id }); return; }
+  if (a === 'points') { openPage({ kind: 'points' }); return; }
   if (a === 'challenge-new') { challenges.create(); return; }
   if (a === 'challenge-soon') { closeSheet(); toast('Challenges kommen bald. Das hier ist eine Vorschau.'); return; }
   if (a === 'friends') { openPage({ kind: 'friends' }); return; }
