@@ -118,7 +118,7 @@ export function createSupabaseApi(cfg) {
       await sb.auth.signOut({ scope: 'local' });
     },
     async getProfiles() {
-      return check(await sb.from('profiles').select('id, display_name, weekly_goal, categories, favorites, onboarded_at, created_at').order('created_at').order('id'));
+      return check(await sb.from('profiles').select('id, display_name, weekly_goal, year_goals, categories, favorites, onboarded_at, created_at').order('created_at').order('id'));
     },
     // Alle in der App: { id, display_name, relation: friend | sent | received | none, since }
     async listPeople() { return check(await sb.rpc('people')); },

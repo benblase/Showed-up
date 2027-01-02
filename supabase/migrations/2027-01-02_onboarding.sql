@@ -6,6 +6,8 @@ alter table public.profiles alter column onboarded_at drop default;
 grant update (onboarded_at) on public.profiles to authenticated;
 
 -- Alter: eigene Tabelle, weil Freunde die Profilzeile sehen. Lesen und schreiben kann es nur die Person selbst.
+-- Kann schon da sein: 2027-01-02_alter.sql (Einstellungen im Profil) legt dieselbe Tabelle an.
+do $$ begin if to_regclass('public.personal') is null then
 create table public.personal (
   profile_id uuid primary key references public.profiles (id) on delete cascade,
   age        smallint check (age between 1 and 120),
@@ -18,6 +20,7 @@ create policy "personal_read_own" on public.personal for select to authenticated
 create policy "personal_insert_own" on public.personal for insert to authenticated with check (profile_id = (select private.my_profile_id()));
 create policy "personal_update_own" on public.personal for update to authenticated
   using (profile_id = (select private.my_profile_id())) with check (profile_id = (select private.my_profile_id()));
+end if; end $$;
 
 -- Vorschläge: nur die Sportarten, nach Beliebtheit. Erst ab drei anderen Personen, damit niemand auf Einzelne schließen kann:
 -- wer fragt, zählt nicht mit, und Altes von Ben und Lena auch nicht (Grenze aus 2027-01-01_freunde_4_silvester.sql).
