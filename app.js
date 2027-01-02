@@ -1471,7 +1471,7 @@ function openLink() {
   goTab(kind === 'feed' || kind === 'comments' ? 'feed' : 'home');
   if (kind === 'friends') openPage({ kind: 'friends' });
   else if (kind === 'person' && isVisible(id)) openPage({ kind: 'person', id });
-  else if (kind === 'session' && known) openPage({ kind: 'list', from: whenOf(known).day, to: dayKey(addDays(known.started_at, 1)) });
+  else if (kind === 'session' && known) openPage({ kind: 'list', uid: known.user_id, feedCount: FEED_FIRST, from: whenOf(known).day, to: dayKey(addDays(known.started_at, 1)) });
   else render();
   if (kind === 'comments' && known) commentsSheet(id);
 }
