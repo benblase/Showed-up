@@ -110,7 +110,7 @@ export function createSupabaseApi(cfg) {
     },
     async signup(email, password, name) {
       const { status } = check(await sb.functions.invoke('signup', { body: { email, password, name } }));
-      if (status !== 'ok') throw new Error(SIGNUP_ERRORS[status] || 'Das hat nicht geklappt. Bitte später erneut versuchen.');
+      if (status !== 'ok') throw Object.assign(new Error(SIGNUP_ERRORS[status] || 'Das hat nicht geklappt. Bitte später erneut versuchen.'), { status });
       return this.login(email, password);
     },
     async logout() {
@@ -118,7 +118,7 @@ export function createSupabaseApi(cfg) {
       await sb.auth.signOut({ scope: 'local' });
     },
     async getProfiles() {
-      return check(await sb.from('profiles').select('id, display_name, weekly_goal, year_goals, categories, favorites, created_at').order('created_at').order('id'));
+      return check(await sb.from('profiles').select('id, display_name, weekly_goal, year_goals, categories, favorites, onboarded_at, created_at').order('created_at').order('id'));
     },
     // Alle in der App: { id, display_name, relation: friend | sent | received | none, since }
     async listPeople() { return check(await sb.rpc('people')); },
@@ -130,6 +130,22 @@ export function createSupabaseApi(cfg) {
     async updateProfile(id, patch) {
       check(await sb.from('profiles').update(patch).eq('id', id));
     },
+
+    // Alter: nur für die Person selbst lesbar. age_at = Tag der Angabe, damit es mitwächst
+    async getAge() {
+      const row = check(await sb.from('personal').select('age, age_at').maybeSingle());
+      if (!row?.age) return null;
+      const [now, then] = [new Date(), new Date(row.age_at)];
+      const years = now.getFullYear() - then.getFullYear() - (now < new Date(then).setFullYear(now.getFullYear()) ? 1 : 0);
+      return row.age + Math.max(0, years);
+    },
+    async saveAge(id, age) {
+      check(await sb.from('personal').upsert({ profile_id: id, age, age_at: new Date().toISOString().slice(0, 10) }));
+    },
+    // Sportarten, die viele machen, beliebteste zuerst
+    async popularSports() { return check(await sb.rpc('popular_sports')); },
+    // Ids für „Bau deine Crew auf“, höchstens fünf
+    async suggestedPeople() { return check(await sb.rpc('suggested_people')); },
 
     // Profilbilder: Dateien avatar-<Zeit>.jpg im eigenen Fotoordner, die neueste gilt
     async avatars(ids) {
