@@ -1,10 +1,10 @@
 // Registrieren und Onboarding: im Browser am Handy erst das Icon (install.js), dann Name, Konto, Alter, Wochenziel, Sportarten, Crew. Danach folgt die Führung (tour.js).
 // Nach „Konto“ ist die Person angemeldet. Alter, Ziel und Favoriten speichert save am Ende in einem Zug,
 // nur Freundschaftsanfragen gehen sofort raus. Erledigt ist alles, sobald profiles.onboarded_at gesetzt ist.
-import { ICON, sportIcon } from './icons.js?v=63';
-import { createInstall } from './install.js?v=63';
-import { pop } from './motion.js?v=63';
-import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, sportById } from './sports.js?v=63';
+import { ICON, sportIcon } from './icons.js?v=64';
+import { createInstall } from './install.js?v=64';
+import { pop } from './motion.js?v=64';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, sportById } from './sports.js?v=64';
 
 const KEY = 'showedup-onboarding'; // Zwischenstand, falls die Seite neu lädt
 const STEPS = ['name', 'account', 'age', 'goal', 'sports', 'friends'];

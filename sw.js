@@ -1,9 +1,9 @@
 // Service Worker: hält die App-Dateien offline vor. Daten kommen immer live von Supabase.
 // Jede Version hat eigene Adressen (?v=…), damit sich alte und neue Dateien nie mischen.
 // Hochzählen mit: node set-version.mjs <Version>
-const V = 63;
+const V = 64;
 const CACHE = `showedup-v${V}`;
-const CODE = ['styles.css', 'app.js', 'api.js', 'demo-api.js', 'sports.js', 'icons.js', 'goal.js', 'recap.js', 'photos.js', 'challenges.js', 'points.js', 'motion.js', 'onboarding.js', 'install.js', 'tour.js', 'config.js', 'fonts/archivo.woff2', 'vendor/supabase.js'];
+const CODE = ['styles.css', 'app.js', 'api.js', 'demo-api.js', 'sports.js', 'icons.js', 'goal.js', 'recap.js', 'photos.js', 'push.js', 'challenges.js', 'points.js', 'motion.js', 'onboarding.js', 'install.js', 'tour.js', 'config.js', 'fonts/archivo.woff2', 'vendor/supabase.js'];
 const FIXED = ['manifest.webmanifest', 'icons/apple-touch-icon.png', 'icons/icon-192.png'];
 
 async function install() {
@@ -36,3 +36,21 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(answer(e.request));
 });
+
+// Push: iPhones ab iOS 18.4 zeigen die Nachricht selbst an, alle anderen Geräte über diese beiden Ereignisse
+self.addEventListener('push', (e) => {
+  let n = {};
+  try { n = e.data.json().notification; } catch { /* unlesbar: trotzdem etwas zeigen, sonst entzieht das iPhone die Erlaubnis */ }
+  e.waitUntil(self.registration.showNotification(n.title || 'Showed Up', {
+    body: n.body || 'Es gibt etwas Neues.', lang: 'de', tag: n.tag, icon: 'icons/icon-192.png', data: { url: n.navigate },
+  }));
+});
+async function openApp(url) {
+  const to = new URL(url || './', self.registration.scope);
+  if (!to.href.startsWith(self.registration.scope)) return;
+  const [win] = await self.clients.matchAll({ type: 'window' });
+  if (!win) { await self.clients.openWindow(to.href); return; }
+  await win.focus();
+  win.postMessage({ open: to.searchParams.get('open') });
+}
+self.addEventListener('notificationclick', (e) => { e.notification.close(); e.waitUntil(openApp(e.notification.data?.url)); });

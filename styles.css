@@ -2,7 +2,7 @@
    Ausgewählt heißt überall: mintige Fläche (--accent-soft), dünner dunkler Rand (--picked), dunkelgrüne Schrift (--deep).
    Schrift: höchstens 600, Fließtext 400 bis 500. Alles in rem skaliert über html { font-size }.
    Tanne (--accent) für Aktivität und Aktionen, Limette (--pop) nur als Glanzpunkt. Alle Farben stehen hier oben. */
-@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=63) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=64) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
 :root {
   --bg: #f4f4f2;
   --surface: #ffffff;
@@ -384,6 +384,13 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
 .fav-row b svg { margin: 0; }
 .sheet-bar > span + h2 + .link { justify-self: end; margin-left: auto; text-align: right; }
 .version { text-align: center; color: #8a8a8e; font-size: 0.75rem; margin-top: 20px; }
+
+/* Benachrichtigungen */
+.push-card { margin: 12px 0; }
+.switch { flex: none; position: relative; width: 51px; height: 31px; border: 0; border-radius: 999px; background: var(--ring); transition: background 0.2s; }
+.switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgb(0 0 0 / 0.2); transition: transform 0.2s; }
+.switch[aria-checked="true"] { background: var(--accent); }
+.switch[aria-checked="true"]::after { transform: translateX(20px); }
 
 /* Freunde */
 .search { position: relative; margin-bottom: 0; }

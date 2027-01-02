@@ -1,16 +1,17 @@
-import { createSupabaseApi } from './api.js?v=63';
-import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=63';
-import { ICON, sportIcon } from './icons.js?v=63';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=63';
-import { STATUS, goalChart, goalTrack, nextStop, outlook, suggest, yearSoFar } from './goal.js?v=63';
-import { createPhotos } from './photos.js?v=63';
-import { createChallenges } from './challenges.js?v=63';
-import { pointsFor } from './points.js?v=63';
-import { glide, leave, pop, slide } from './motion.js?v=63';
-import { createOnboarding, AGE_MAX } from './onboarding.js?v=63';
-import { startTour, exampleData } from './tour.js?v=63';
+import { createSupabaseApi } from './api.js?v=64';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=64';
+import { ICON, sportIcon } from './icons.js?v=64';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=64';
+import { STATUS, goalChart, goalTrack, nextStop, outlook, suggest, yearSoFar } from './goal.js?v=64';
+import { createPhotos } from './photos.js?v=64';
+import { createPush } from './push.js?v=64';
+import { createChallenges } from './challenges.js?v=64';
+import { pointsFor } from './points.js?v=64';
+import { glide, leave, pop, slide } from './motion.js?v=64';
+import { createOnboarding, AGE_MAX } from './onboarding.js?v=64';
+import { startTour, exampleData } from './tour.js?v=64';
 
-const VERSION = '1.34.0';
+const VERSION = '1.35.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -1474,6 +1475,36 @@ async function invite() {
     else { await navigator.clipboard.writeText(url); toast('Link kopiert.'); }
   } catch (e) { if (e.name !== 'AbortError') toast('Das Teilen hat nicht geklappt.', true); }
 }
+// Benachrichtigungen: einmal fragen, sobald jemand in der Crew ist und das erste eigene Training gespeichert ist
+const push = createPush({ api, rerender: () => { if (!typing()) render(); } });
+function askPush() {
+  if (!push.shouldAsk() || state.profiles.length < 2 || !state.sessions.some((s) => s.user_id === state.user.id && s.ended_at) || isNew() || tour || $sheet.classList.contains('open') || state.pages.length || state.busy || typing() || swipe || back) return;
+  push.asked();
+  openSheet(`<div class="request">${avatar(state.profiles.find((p) => p.id !== state.user.id).id)}
+      <h2>Mitbekommen, wenn deine Crew trainiert?</h2>
+      <p>Du bekommst auch Bescheid bei Kommentaren, Reaktionen und Anfragen.</p>
+      <button class="btn primary block" data-action="push-on">Einschalten</button>
+      <button class="link" data-action="close-sheet">Später</button></div>`);
+}
+// Angetippte Benachrichtigung: ?open=person/<id>, session/<id>, comments/<id>, feed oder friends
+let link = new URLSearchParams(location.search).get('open');
+function openLink() {
+  const [kind, id] = (link || '').split('/');
+  if (!kind || !state.user) return;
+  link = null;
+  const url = new URL(location.href);
+  url.searchParams.delete('open');
+  history.replaceState(null, '', url);
+  const known = state.sessions.find((s) => s.id === id);
+  if ($sheet.classList.contains('open')) { if (form) return; closeSheet(); }
+  goTab(kind === 'feed' || kind === 'comments' ? 'feed' : 'home');
+  if (kind === 'friends') openPage({ kind: 'friends' });
+  else if (kind === 'person' && isVisible(id)) openPage({ kind: 'person', id });
+  else if (kind === 'session' && known) openPage({ kind: 'list', uid: known.user_id, feedCount: FEED_FIRST, from: whenOf(known).day, to: dayKey(addDays(known.started_at, 1)) });
+  else render();
+  if (kind === 'comments' && known) commentsSheet(id);
+}
+
 // Neue Anfrage: einmal als Hinweis zeigen, danach steht sie unter „Freunde“
 const ASKED = 'showedup-asked';
 function announceRequest() {
@@ -1523,6 +1554,7 @@ function settingsView(p, draft) {
       <button class="btn primary block">Speichern</button>
     </form>
     <section class="card list"><button class="row fav-row" data-action="favorites"><span>Sport-Favoriten</span><i>${favoritesOf(p.id).slice(0, 5).map(sportIcon).join('')}</i><b>${ICON.next}</b></button></section>
+    ${push.html()}
     <div class="section-head"><h3 class="section">Deine Crew</h3><button class="link" data-action="friends">Freunde finden</button></div>
     ${friends.length ? `<section class="card list friends">${friends.map(removeRow).join('')}</section>` : ''}
     ${api.demo ? '' : '<button class="btn ghost block" data-action="logout">Abmelden</button>'}
@@ -2160,6 +2192,7 @@ function signedOut() {
   clearTimeout(cacheTimer);
   try { localStorage.removeItem(CACHE); } catch { /* egal */ }
   photos.clear();
+  push.signedOut().catch(() => {});
   onboarding.forget();
   Object.assign(state, { user: null, age: undefined, profiles: [], people: [], histories: {}, crews: {}, signup: false, sessions: [], reactions: [], comments: [], avatars: {}, tab: 'home', feedCount: FEED_FIRST, loadError: null, statsAnchor: null, monthsOpen: false, pages: [] });
   state.rev++;
@@ -2240,7 +2273,9 @@ async function load() {
   let unseen = false;
   try { unseen = localStorage.getItem(TOUR) === user.id; } catch { /* egal */ }
   if (unseen && !state.loadError) { openTour(); return; }
+  if (!state.loadError) openLink();
   announceRequest();
+  push.load(user.id).then(() => { if (state.user === user) askPush(); }).catch((e) => console.warn('Benachrichtigungen nicht geladen', e));
   loadAge().catch(() => {}); // das Feld fehlt dann bis zum nächsten Laden
   loadAvatars().catch(() => {}).then(() => { if (state.user === user) settleIn(); });
 }
@@ -2374,7 +2409,13 @@ async function onAction(el, x) {
   }
   if (a === 'tab') { slide(() => document.querySelector('#tabbar .on'), () => { goTab(el.dataset.tab); render(); }); scrollTop(); return; }
   if (a === 'refresh') { el.classList.add('spin'); await refresh(); el.classList.remove('spin'); return; }
+  if (a === 'push') { await run(() => push.toggle(el.dataset.kind)); return; }
+  if (a === 'push-on') {
+    await run(async () => { const ok = await push.turnOn(); closeSheet(); if (ok) toast('Benachrichtigungen sind an.'); });
+    return;
+  }
   if (a === 'logout') {
+    await push.turnOff().catch(() => {}); // solange die Anmeldung noch gilt
     await api.logout();
     signedOut();
     return;
@@ -2712,6 +2753,11 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
     try { await (await navigator.serviceWorker.getRegistration())?.update(); } catch { /* ohne Netz beim nächsten Mal */ }
   };
   navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('message', (e) => { // Benachrichtigung angetippt, App war schon offen
+    if (typeof e.data?.open !== 'string') return;
+    link = e.data.open;
+    if (state.user) refresh();
+  });
   document.addEventListener('visibilitychange', check);
   setInterval(check, 10 * 60e3);
 }
