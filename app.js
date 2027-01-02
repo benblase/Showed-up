@@ -1,12 +1,12 @@
-import { createSupabaseApi } from './api.js?v=46';
-import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=46';
-import { ICON, sportIcon } from './icons.js?v=46';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=46';
-import { STATUS, goalChart, outlook, suggest, yearSoFar } from './goal.js?v=46';
-import { createPhotos } from './photos.js?v=46';
-import { createChallenges } from './challenges.js?v=46';
+import { createSupabaseApi } from './api.js?v=47';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=47';
+import { ICON, sportIcon } from './icons.js?v=47';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=47';
+import { STATUS, goalChart, outlook, suggest, yearSoFar } from './goal.js?v=47';
+import { createPhotos } from './photos.js?v=47';
+import { createChallenges } from './challenges.js?v=47';
 
-const VERSION = '1.20.0';
+const VERSION = '1.21.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -301,7 +301,7 @@ function showStage(el) {
 // Inhalt über der unteren Leiste: der gewählte Tab oder die oberste Unterseite.
 // Eine Unterseite ist ein Eintrag { kind, … } in state.pages. PAGES[kind](page) liefert { title, count, html }.
 // Kopf mit Zurück, Wischen zurück und die alte Scrollposition kommen für alle von hier.
-const PAGES = { list: listView, person: personView, friends: friendsView, goal: goalView, profile: profileView, challenge: (page) => challenges.page(page) };
+const PAGES = { list: listView, person: personView, friends: friendsView, goal: goalView, profile: profileView, post: postView, challenge: (page) => challenges.page(page) };
 const topPage = () => state.pages[state.pages.length - 1];
 function openPage(page) {
   if ($sheet.classList.contains('open')) closeSheet();
@@ -505,7 +505,7 @@ function homeView() {
 
   return `<section class="band streak">
       <div class="band-head"><h2>Deine Woche</h2>
-        <button class="pill ${n >= goal ? 'done' : ''}" data-action="profile">${n >= goal ? ICON.check : ''}Wochenziel ${n}/${goal}</button></div>
+        <button class="pill ${n >= goal ? 'done' : ''}" data-action="profile" data-v="settings">${n >= goal ? ICON.check : ''}Wochenziel ${n}/${goal}</button></div>
       <div class="streak-row">
         <button class="flame ${streak ? '' : 'out'}" data-action="stats-at" data-range="week" aria-label="Serie: ${streak} ${streak === 1 ? 'Woche' : 'Wochen'} mit erreichtem Wochenziel">${ICON.flame}<b class="d${String(streak).length}">${streak}</b><span>${streak === 1 ? 'Woche' : 'Wochen'}</span></button>
         ${weekStrip(ws)}
@@ -628,13 +628,26 @@ async function saveGoal(value) {
 }
 const sectionHead = (title, attrs, link = 'Alle ansehen') => `<div class="section-head"><h3 class="section">${title}</h3><button class="link" ${attrs}>${link}</button></div>`;
 
-// Neueste Bilder von allen oder einer Person, Tippen springt zum Beitrag im Feed
-const photoSessions = (uid) => state.sessions.filter((s) => s.ended_at && s.photo_path && (!uid || s.user_id === uid)).slice(0, 6);
-function photosCard(uid) {
-  const list = photoSessions(uid);
+// Neueste Bilder von allen auf Home, Tippen springt zum Beitrag im Feed
+const withPhoto = indexed((sessions) => sessions.filter((s) => s.ended_at && s.photo_path));
+const photoSessions = () => withPhoto(state.sessions).slice(0, 6);
+function photosCard() {
+  const list = photoSessions();
   if (!list.length) return '';
-  return `${uid ? '<h3 class="section">Neueste Bilder</h3>' : sectionHead('Neu im Feed', 'data-action="tab" data-tab="feed"')}<div class="photos">${list.map((s) => `<button class="photo-card" data-action="feed-at" data-id="${s.id}" aria-label="${esc(joinNames(peopleOf(s)))}, ${esc(sportName(s.sport))}"><i data-photo="${esc(s.photo_path)}"></i><span>${avatars(s, 'sm')}${esc(sportName(s.sport))}</span></button>`).join('')}</div>`;
+  return `${sectionHead('Neu im Feed', 'data-action="tab" data-tab="feed"')}<div class="photos">${list.map((s) => `<button class="photo-card" data-action="feed-at" data-id="${s.id}" aria-label="${esc(joinNames(peopleOf(s)))}, ${esc(sportName(s.sport))}"><i data-photo="${esc(s.photo_path)}"></i><span>${avatars(s, 'sm')}${esc(sportName(s.sport))}</span></button>`).join('')}</div>`;
 }
+// Alle Fotos einer Person als Kacheln, neueste zuerst. Tippen öffnet den Beitrag als Unterseite
+function photoGrid(uid) {
+  const list = withPhoto(state.sessions).filter((s) => s.user_id === uid);
+  if (!list.length) return '<div class="empty">Noch keine Fotos.</div>';
+  return `<div class="tiles-grid">${list.map((s) => `<button data-action="post" data-id="${s.id}" data-photo="${esc(s.photo_path)}" data-lazy data-thumb aria-label="${esc(sportName(s.sport))}, ${dayLabel(whenOf(s).day)}"></button>`).join('')}</div>`;
+}
+function postView({ id }) {
+  const s = state.sessions.find((x) => x.id === id);
+  return { title: s ? fmtDate(dayDate(whenOf(s).day), { day: 'numeric', month: 'long', year: 'numeric' }) : 'Session', html: s ? postCard(s) : '<div class="empty">Diese Session gibt es nicht mehr.</div>' };
+}
+// Umschalter auf den Profilseiten: erst die Fotos, daneben der Rest
+const profileTabs = (view, other) => `<div class="seg seg2" role="tablist">${[['photos', 'Fotos'], other].map(([k, l]) => `<button role="tab" aria-selected="${view === k}" class="${view === k ? 'on' : ''}" data-action="profile-view" data-v="${k}">${l}</button>`).join('')}</div>`;
 function recentCard(uid) {
   const mine = state.sessions.filter((s) => s.user_id === uid && s.ended_at);
   if (!mine.length) return '';
@@ -1288,7 +1301,7 @@ $app.addEventListener('pointerup', backEnd);
 $app.addEventListener('pointercancel', backEnd);
 $app.addEventListener('click', (e) => { if (back?.on) { e.preventDefault(); e.stopPropagation(); } }, true);
 // Profilseite einer Person: wer gerade trainiert, das Jahr in Zahlen, Bilder und die ganze Statistik
-function personView({ id }) {
+function personView({ id, view = 'photos' }) {
   const now = new Date();
   const y = now.getFullYear();
   const ws = startOfWeek(now);
@@ -1301,11 +1314,10 @@ function personView({ id }) {
       ${metric('Diese Woche', `${daysShowed(id, ws, addDays(ws, 7)).size}/${goalOf(id)}`)}
       ${metric('Serie', `${streak} ${streak === 1 ? 'Woche' : 'Wochen'}`)}
     </section>
-    ${photosCard(id)}
+    ${profileTabs(view, ['stats', 'Statistik'])}
+    ${view === 'photos' ? photoGrid(id) : `${statsView()}
     ${recentCard(id)}
-    <h3 class="section">Statistik</h3>
-    ${statsView()}
-    ${id === state.user.id ? '' : `<button class="btn ghost danger block" data-action="friend-remove" data-id="${id}">Freundschaft beenden</button>`}`;
+    ${id === state.user.id ? '' : `<button class="btn ghost danger block" data-action="friend-remove" data-id="${id}">Freundschaft beenden</button>`}`}`;
   return { title: nameOf(id), html };
 }
 
@@ -1375,15 +1387,16 @@ const challenges = createChallenges({
   },
 });
 
-function profileView() {
+function profileView({ view = 'photos' }) {
   const p = me() || {};
   const has = Boolean(state.avatars[p.id]);
   const html = `<section class="me">
       <label class="me-photo">${avatar(p.id, 'xl')}<i>${ICON.camera}</i><input type="file" accept="image/*" data-action="pick-avatar" aria-label="Profilbild wählen" hidden></label>
       <h1>${esc(p.display_name)}</h1>
-      ${has ? '<button class="link" data-action="avatar-remove">Profilbild entfernen</button>' : ''}
+      ${has && view === 'settings' ? '<button class="link" data-action="avatar-remove">Profilbild entfernen</button>' : ''}
     </section>
-    <form class="card" data-form="profile">
+    ${profileTabs(view, ['settings', 'Einstellungen'])}
+    ${view === 'photos' ? photoGrid(p.id) : `<form class="card" data-form="profile">
       <label>Anzeigename<input name="display_name" value="${esc(p.display_name)}" required maxlength="30"></label>
       <label>Wochenziel in aktiven Tagen
         <div class="stepper"><button type="button" data-action="goal" data-d="-1" aria-label="Weniger">−</button>
@@ -1392,7 +1405,7 @@ function profileView() {
       <button class="btn primary block">Speichern</button>
     </form>
     ${api.demo ? '' : '<button class="btn ghost block" data-action="logout">Abmelden</button>'}
-    <div class="version">Showed Up ${VERSION}</div>`;
+    <div class="version">Showed Up ${VERSION}</div>`}`;
   return { title: 'Profil', html };
 }
 
@@ -2012,6 +2025,7 @@ function putSession(row) {
 }
 function dropSession(id) {
   state.sessions = state.sessions.filter((s) => s.id !== id);
+  if (topPage()?.kind === 'post' && topPage().id === id) closePage();
   changed();
 }
 
@@ -2142,7 +2156,9 @@ async function onAction(el, x) {
     return;
   }
   if (a === 'live') { liveSheet(); return; }
-  if (a === 'profile') { openPage({ kind: 'profile' }); return; }
+  if (a === 'profile') { openPage({ kind: 'profile', view: el.dataset.v }); return; }
+  if (a === 'profile-view') { topPage().view = el.dataset.v; render(); return; }
+  if (a === 'post') { openPage({ kind: 'post', id: el.dataset.id }); return; }
   if (a === 'challenge') { openPage({ kind: 'challenge', id: el.dataset.id }); return; }
   if (a === 'challenge-new') { challenges.create(); return; }
   if (a === 'challenge-soon') { closeSheet(); toast('Challenges kommen bald. Das hier ist eine Vorschau.'); return; }
