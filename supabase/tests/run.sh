@@ -20,4 +20,5 @@ p -o /dev/null -f tests/freunde.sql -f tests/onboarding.sql
 p -o /dev/null -f tests/jahresziel.sql
 p -o /dev/null -f tests/crews.sql
 p -o /dev/null -f tests/push.sql
+p -o /dev/null -f tests/konto.sql
 echo "Alle Zugriffstests bestanden"

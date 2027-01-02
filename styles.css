@@ -2,7 +2,7 @@
    Ausgewählt heißt überall: mintige Fläche (--accent-soft), dünner dunkler Rand (--picked), dunkelgrüne Schrift (--deep).
    Schrift: höchstens 600, Fließtext 400 bis 500. Alles in rem skaliert über html { font-size }.
    Tanne (--accent) für Aktivität und Aktionen, Limette (--pop) nur als Glanzpunkt. Alle Farben stehen hier oben. */
-@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=64) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=65) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
 :root {
   --bg: #f4f4f2;
   --surface: #ffffff;
@@ -415,6 +415,8 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
 .logo-big { font-family: var(--display); font-size: 2.8rem; font-weight: 600; line-height: 1; color: var(--accent); margin-bottom: 8px; }
 .auth h2 { margin-bottom: 6px; }
 .auth > .link { align-self: center; }
+.closed p { margin: 8px 0 10px; color: var(--ink-2); }
+.link.account-close { display: block; margin: 18px auto 0; color: var(--danger); }
 
 /* Overlays */
 .ask { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; padding: 24px; }

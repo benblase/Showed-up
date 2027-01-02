@@ -20,6 +20,8 @@ Mit wem jemand befreundet ist, sehen nur bestätigte Freunde dieser Person (`cre
 Registrierung auf oder zu: `update private.settings set signup_open = true;` (oder `false`).
 Zugriffsregeln prüfen: `supabase/tests/run.sh` mit einem lokalen PostgreSQL.
 
+Konto löschen (Profil, Einstellungen): schaltet das Konto sofort ab (`private.members.closed_at`), 30 Tage lang holt die Person es durch Anmelden zurück. Danach löscht `supabase/functions/purge-accounts/` nachts die Fotos und `purge_account()` alles andere. Neue Tabellen mit Daten einer Person brauchen deshalb `on delete cascade` auf `profiles`, neue Zugriffe ohne Login müssen `closed_at` beachten.
+
 Passwort vergessen: Es gibt noch keinen Mailversand. Neues Passwort im Supabase SQL Editor setzen:
 
 ```sql
