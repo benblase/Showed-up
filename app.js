@@ -1,13 +1,13 @@
-import { createSupabaseApi } from './api.js?v=53';
-import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=53';
-import { ICON, sportIcon } from './icons.js?v=53';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=53';
-import { STATUS, goalChart, goalTrack, nextStop, outlook, suggest, yearSoFar } from './goal.js?v=53';
-import { createPhotos } from './photos.js?v=53';
-import { createChallenges } from './challenges.js?v=53';
-import { glide, leave, pop, slide } from './motion.js?v=53';
+import { createSupabaseApi } from './api.js?v=54';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=54';
+import { ICON, sportIcon } from './icons.js?v=54';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=54';
+import { STATUS, goalChart, goalTrack, nextStop, outlook, suggest, yearSoFar } from './goal.js?v=54';
+import { createPhotos } from './photos.js?v=54';
+import { createChallenges } from './challenges.js?v=54';
+import { glide, leave, pop, slide } from './motion.js?v=54';
 
-const VERSION = '1.26.0';
+const VERSION = '1.27.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -766,28 +766,27 @@ function postCard(s) {
   const sp = sportById(s.sport);
   const mins = minutesOf(s);
   const km = Number(d.distance_km) || 0;
-  const metrics = mins || !d.no_clock ? [metric('Zeit', fmtDur(mins))] : [];
-  if (km) metrics.push(metric('Distanz', `${dec1(km)} km`));
-  if (km && mins && sp.pace) { const p = Math.round((mins / km) * 60); metrics.push(metric('Tempo', `${Math.floor(p / 60)}:${pad(p % 60)} /km`)); }
-  if (km && mins && sp.speed) metrics.push(metric('Tempo', `${dec1(km / (mins / 60))} km/h`));
-  if (stepsOf(s)) metrics.push(metric('Schritte', fmtSteps(stepsOf(s))));
+  const facts = mins || !d.no_clock ? [fmtDur(mins)] : [];
+  if (km) facts.push(`${dec1(km)} km`);
+  if (km && mins && sp.pace) { const p = Math.round((mins / km) * 60); facts.push(`${Math.floor(p / 60)}:${pad(p % 60)} /km`); }
+  if (km && mins && sp.speed) facts.push(`${dec1(km / (mins / 60))} km/h`);
+  if (stepsOf(s)) facts.push(`${fmtSteps(stepsOf(s))} Schritte`);
   const tags = catTags(s);
-  const joined = groupOf(s);
+  const joined = [...new Set(groupOf(s).map((x) => x.sport))];
   const round = roundOf(s);
-  const body = [
-    metrics.length ? `<div class="metrics">${metrics.join('')}</div>` : '',
-    tags.length || joined.length ? `<div class="tags">${tags.map((t) => `<span>${esc(t)}</span>`).join('')}${joined.length ? `<span class="joined">Eine Session mit ${[...new Set(joined.map((x) => x.sport))].map((id) => `<em>${sportIcon(id)}${esc(sportName(id))}</em>`).join('')}</span>` : ''}</div>` : '',
-    s.note ? `<p class="post-note">${esc(s.note)}</p>` : '',
-  ].join('');
+  // Ohne Kategorie steht die Sportart an ihrer Stelle, bei Schritten sagt es schon die Zahl
+  const what = tags.length ? tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('') : stepsOf(s) ? '' : `<span class="post-name">${esc(sportName(s.sport))}</span>`;
   return `<article class="post" id="post-${s.id}" style="--c:${colorOf(s.user_id)}">
-    <div class="post-round"><b>Tag ${round.day}</b>${round.nth > 1 ? `<span>${round.nth}. Session</span>` : ''}</div>
     <header>${avatars(s, '', true)}
       <div class="post-who"><b>${peopleLinks(s)}</b>${d.no_clock ? '' : `<time>${fmtTime(s.started_at)} Uhr</time>`}</div>
+      <div class="post-round"><b>Tag ${round.day}</b>${round.nth > 1 ? `<span>${round.nth}. Session</span>` : ''}</div>
       ${s.user_id === uid ? `<button class="more-btn" data-action="post-menu" data-id="${s.id}" aria-label="Bearbeiten oder löschen">${ICON.more}</button>` : ''}</header>
-    ${d.title ? `<h4 class="post-title">${esc(d.title)}</h4>` : ''}
-    <h4 class="post-sport"><i class="sicon">${sportIcon(s.sport)}</i><span>${esc(sportName(s.sport))}</span></h4>
     ${s.photo_path ? `<div class="post-photo" data-photo="${esc(s.photo_path)}" data-lazy data-alt="Foto zur Session" data-action="photo"></div>` : ''}
-    ${body ? `<div class="post-body">${body}</div>` : ''}
+    <div class="post-body">
+      ${d.title ? `<h4 class="post-title">${esc(d.title)}</h4>` : ''}
+      <div class="post-line"><i class="sicon" role="img" aria-label="${esc(sportName(s.sport))}">${sportIcon(s.sport)}</i>${facts.map((f) => `<b>${f}</b>`).join('')}${what}${joined.map((id) => `<span class="tag joined" aria-label="Eine Session mit ${esc(sportName(id))}">+ ${sportIcon(id)}${esc(sportName(id))}</span>`).join('')}</div>
+      ${s.note ? `<p class="post-note">${esc(s.note)}</p>` : ''}
+    </div>
     ${socialBar(s)}
   </article>`;
 }

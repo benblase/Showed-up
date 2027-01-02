@@ -1,6 +1,6 @@
 // Demo-Modus (?demo): gleiche Schnittstelle wie api.js, Daten nur lokal im Browser.
 // Zum Ausprobieren ohne Supabase. Fotos bleiben nur bis zum Neuladen erhalten.
-import { SPORT_PATHS } from './icons.js?v=53';
+import { SPORT_PATHS } from './icons.js?v=54';
 
 const KEY = 'showedup-demo-v8';
 const ME = 'demo-ben';
