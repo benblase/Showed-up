@@ -1,6 +1,6 @@
 // Demo-Modus (?demo): gleiche Schnittstelle wie api.js, Daten nur lokal im Browser.
 // Zum Ausprobieren ohne Supabase. Fotos bleiben nur bis zum Neuladen erhalten.
-import { SPORT_PATHS } from './icons.js?v=61';
+import { SPORT_PATHS } from './icons.js?v=65';
 
 const NEW = new URLSearchParams(location.search).get('demo') === 'neu'; // ?demo=neu: Registrierung, Onboarding und Führung
 const KEY = `showedup-demo-v8${NEW ? '-neu' : ''}`;
@@ -119,6 +119,10 @@ export function createDemoApi() {
     async getProfiles() { await wait(); return structuredClone(db.profiles.filter((p) => friends().includes(p.id))); },
     async listPeople() { return structuredClone(db.people); },
     async histories() { return {}; },
+    async crews() {
+      const all = { [PARTNER]: [ME, 'demo-ozan', 'demo-henna', 'demo-bani', 'demo-arista'], 'demo-ozan': [ME, PARTNER] };
+      return Object.fromEntries(Object.entries(all).filter(([id]) => friends().includes(id)));
+    },
     async askFriend(id) { await wait(); relate(id, 'sent'); },
     async answerFriend(id, accept) { await wait(); relate(id, accept ? 'friend' : 'none'); },
     async removeFriend(id) { await wait(); relate(id, 'none'); },
@@ -161,6 +165,9 @@ export function createDemoApi() {
       db.comments.push(c); save(); return { ...c };
     },
     async deleteComment(id) { db.comments = db.comments.filter((c) => c.id !== id); save(); },
+    async pushKey() { return null; },
+    async pushPrefs() { return { training: true, finished: true, comments: true, reactions: true, friends: true, ...db.push }; },
+    async savePushPrefs(id, prefs) { db.push = prefs; save(); },
     async photoUrls(paths) {
       const out = {};
       for (const p of paths) {

@@ -140,6 +140,8 @@ export function createSupabaseApi(cfg) {
     async listPeople() { return check(await sb.rpc('people')); },
     // Fertige Zahlen von Freunden aus der Zeit, deren Trainings man nicht sieht: { Profil-ID: { until, days, months, … } }
     async histories() { return check(await sb.rpc('histories')); },
+    // Mit wem die eigenen Freunde befreundet sind: { Profil-ID: [Profil-IDs] }
+    async crews() { return check(await sb.rpc('crews')); },
     async askFriend(id) { return check(await sb.rpc('ask_friend', { p_id: id })); },
     async answerFriend(id, accept) { return check(await sb.rpc('answer_friend', { p_id: id, p_accept: accept })); },
     async removeFriend(id) { check(await sb.rpc('remove_friend', { p_id: id })); },
@@ -244,6 +246,15 @@ export function createSupabaseApi(cfg) {
     async deleteComment(id) {
       check(await sb.from('comments').delete().eq('id', id));
     },
+    // Push-Benachrichtigungen: Schlüssel des Absenders, dieses Gerät an- und abmelden, eigene Auswahl
+    async pushKey() { return check(await sb.rpc('push_key')); },
+    async pushRegister(endpoint, p256dh, auth) { check(await sb.rpc('push_register', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth })); },
+    async pushForget(endpoint) { check(await sb.rpc('push_forget', { p_endpoint: endpoint })); },
+    async pushPrefs() {
+      const row = check(await sb.from('push_prefs').select('training, finished, comments, reactions, friends').maybeSingle());
+      return row || { training: true, finished: true, comments: true, reactions: true, friends: true };
+    },
+    async savePushPrefs(id, prefs) { check(await sb.from('push_prefs').upsert({ user_id: id, ...prefs })); },
     async photoUrls(paths) {
       if (!paths.length) return {};
       const data = check(await sb.storage.from(BUCKET).createSignedUrls(paths, 60 * 60 * 24));
