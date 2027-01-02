@@ -1,6 +1,6 @@
 /* Showed Up · Tanne, Limette, Weiß
    Tanne (--accent) für Aktivität und Aktionen, Limette (--pop) nur als Glanzpunkt. Alle Farben stehen hier oben. */
-@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=59) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=60) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
 :root {
   --bg: #f4f4f2;
   --surface: #ffffff;
@@ -745,7 +745,7 @@ input.onb-name { margin: 0; padding: 16px 18px; font-family: var(--display); fon
 #tour { position: fixed; inset: 0; z-index: 55; overflow: hidden; opacity: 0; transition: opacity 0.25s; cursor: pointer; }
 #tour.on { opacity: 1; }
 #tour.out { opacity: 0; pointer-events: none; }
-.tour-hole { position: absolute; box-shadow: 0 0 0 200vmax rgba(0, 0, 0, 0.1); transition: top 0.45s, left 0.45s, width 0.45s, height 0.45s, border-radius 0.45s; transition-timing-function: cubic-bezier(0.3, 0.9, 0.3, 1); }
+.tour-hole { position: absolute; box-shadow: 0 0 0 200vmax rgba(0, 0, 0, 0.55); transition: top 0.45s, left 0.45s, width 0.45s, height 0.45s, border-radius 0.45s; transition-timing-function: cubic-bezier(0.3, 0.9, 0.3, 1); }
 .tour-hole::after { content: ""; position: absolute; inset: 0; border-radius: inherit; animation: tour-pulse 1.8s ease-out infinite; }
 .tour-hole.none::after { display: none; }
 @keyframes tour-pulse { 0% { box-shadow: 0 0 0 0 var(--pop); } 75%, 100% { box-shadow: 0 0 0 12px rgba(197, 240, 74, 0); } }
