@@ -1,6 +1,6 @@
 /* Showed Up · Tanne, Limette, Weiß
    Tanne (--accent) für Aktivität und Aktionen, Limette (--pop) nur als Glanzpunkt. Alle Farben stehen hier oben. */
-@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=47) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=48) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
 :root {
   --bg: #f4f4f2;
   --surface: #ffffff;
@@ -77,7 +77,8 @@ svg { width: 22px; height: 22px; fill: currentColor; flex: none; }
 }
 .tabbar button { background: none; border: 0; color: var(--ink); display: grid; justify-items: center; align-content: center; gap: 2px; height: 56px; border-radius: 999px; font-size: 0.69rem; font-weight: 700; padding: 0; white-space: nowrap; }
 .tabbar svg { width: 27px; height: 27px; }
-.tabbar button.on { color: var(--accent); background: rgba(0, 0, 0, 0.07); }
+.tabbar button.on { color: var(--accent); }
+.tabbar button.on::before { background: rgba(0, 0, 0, 0.07); }
 .tabbar button.on svg { color: var(--accent); }
 .rec { width: 27px; height: 27px; border-radius: 50%; border: 2.5px solid var(--ink); display: grid; place-items: center; }
 .rec:empty::after { content: ""; width: 16px; height: 16px; border-radius: 50%; background: var(--ink); }
@@ -300,7 +301,8 @@ button.metric:active, .flame:active { opacity: 0.55; }
 /* Statistik */
 .seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: var(--line); border-radius: 999px; padding: 3px; margin-bottom: 14px; }
 .seg button { border: 0; background: none; border-radius: 999px; padding: 7px 8px; font-size: 0.92rem; font-weight: 600; color: var(--ink-2); min-height: 40px; }
-.seg button.on { background: var(--ink); color: #fff; font-weight: 700; }
+.seg button.on { color: #fff; font-weight: 700; }
+.seg button.on::before { background: var(--ink); }
 .kpi-main { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px; margin-bottom: 18px; }
 .delta { border: 0; font-size: 0.86rem; font-weight: 700; color: var(--ink-2); background: var(--surface-2); padding: 7px 12px; border-radius: 999px; }
 .delta.up { color: var(--accent); background: var(--accent-soft); }
@@ -461,6 +463,25 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
 .photo-full { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
 @keyframes up { from { transform: translateY(100%); } }
 @keyframes fade { from { opacity: 0; } }
+
+/* Bewegung: Knöpfe geben beim Drücken nach und federn zurück, den Rest macht motion.js */
+.btn, button.chip, .sport-tile, .sport-group, .sport-head, .round-btn, .me-btn, .react, .emoji-menu button, .seg button, .tabbar button, .goal-week button, .stepper button, .recap-card, .send {
+  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.18s, color 0.18s;
+}
+.btn:active, .sport-group:active, .sport-head:active, .recap-card:active { transform: scale(0.97); }
+button.chip:active, .sport-tile:active, .seg button:active, .tabbar button:active, .goal-week button:active { transform: scale(0.93); }
+.round-btn:active, .me-btn:active, .react:active, .emoji-menu button:active, .stepper button:active, .send:active { transform: scale(0.88); }
+button:disabled:active { transform: none; }
+#sport-picker .sport-tile:not(.on):active { background: var(--surface-2); color: inherit; }
+#sport-picker, .chips { position: relative; isolation: isolate; }
+#sport-pick #sport-picker { animation: drop 0.24s cubic-bezier(0.2, 0.8, 0.3, 1); }
+@keyframes drop { from { opacity: 0; transform: translateY(-10px); } }
+/* Gewählter Knopf: die Fläche liegt in ::before und gleitet vom alten zum neuen Platz */
+.tabbar button, .seg button { position: relative; }
+.seg { isolation: isolate; }
+.tabbar button.on::before, .seg button.on::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; }
+.sheet-out { position: fixed; inset: 0; z-index: 49; pointer-events: none; overflow: hidden; }
+.sheet-out > * { animation: none; }
 
 /* Scroll-Räder */
 .times.card { padding: 0 16px; margin-bottom: 16px; }
