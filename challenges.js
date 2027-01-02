@@ -1,9 +1,12 @@
-// Challenges: bisher nur ein Mock-up (Aufbau wie bei GymRats). Die drei Challenges sind fest eingetragen und
+// Challenges: bisher nur ein Mock-up (Aufbau wie bei GymRats). Die vier Challenges sind fest eingetragen und
 // laufen immer im aktuellen Monat, die Zahlen darin sind die echten der Crew. Gespeichert wird nichts.
-import { ICON, sportIcon } from './icons.js?v=55';
+import { ICON, sportIcon } from './icons.js?v=56';
+import { SPORT_GROUPS } from './sports.js?v=56';
+import { ruleText } from './points.js?v=56';
 
 const LIST = [
   { id: 'days', title: (month) => `${month}-Challenge`, by: 'Aktive Tage', icon: 'flame' },
+  { id: 'sweat', title: () => 'Sweatpoints', by: 'Punkte', icon: 'drop' },
   { id: 'run', title: () => 'Kilometer laufen', by: 'Kilometer', sport: 'run' },
   { id: 'gym', title: () => 'Stunden im Gym', by: 'Stunden', sport: 'gym' },
 ];
@@ -59,17 +62,25 @@ export function createChallenges({ esc, avatar, people, month, score, openSheet 
       html: `${cover(c, 'section')}
         <h3 class="section">Rangliste</h3>
         <section class="card list ch-rank">${rows.map((r) => `<button class="row" data-action="person" data-id="${r.id}"><em>${r.place || '–'}</em>${avatar(r.id)}
-          <span class="ch-name">${esc(r.name)}<i><i style="width:${Math.round((r.value / max) * 100)}%"></i></i></span><b>${num(r.value)}</b></button>`).join('')}</section>`,
+          <span class="ch-name">${esc(r.name)}<i><i style="width:${Math.round((r.value / max) * 100)}%"></i></i></span><b>${num(r.value)}</b></button>`).join('')}</section>
+        ${c.id === 'sweat' ? `<button class="btn outline block" data-action="points">So gibt es Punkte</button>` : ''}`,
+    };
+  }
+  // Voreinstellung: wofür es in welcher Sportart einen Punkt gibt
+  function rules() {
+    return {
+      title: '1 Punkt gibt es für',
+      html: SPORT_GROUPS.map((g) => `<h3 class="section">${esc(g.label)}</h3><section class="card list">${g.sports.map((s) => `<div class="row"><span class="tname"><i class="sicon">${sportIcon(s.id)}</i><span>${esc(s.id === 'steps' ? 'Schritte' : s.label)}</span></span><b>${ruleText(s.id)}</b></div>`).join('')}</section>`).join(''),
     };
   }
   function create() {
     const choice = (name, type, list) => `<div class="chips">${list.map(([label, on]) => `<label class="chip ch-chip"><input type="${type}" name="${name}" ${on ? 'checked' : ''}>${label}</label>`).join('')}</div>`;
     openSheet(`<div class="sheet-bar"><button type="button" class="link" data-action="close-sheet">Abbrechen</button><h2>Neue Challenge</h2><span></span></div>
       <h3 class="field-label">Name</h3><input class="ch-input" maxlength="40" placeholder="Sommer-Challenge" aria-label="Name der Challenge">
-      <h3 class="field-label">Was zählt</h3>${choice('ch-by', 'radio', [['Aktive Tage', 1], ['Sessions'], ['Stunden'], ['Kilometer'], ['Schritte']])}
+      <h3 class="field-label">Was zählt</h3>${choice('ch-by', 'radio', [['Aktive Tage', 1], ['Sweatpoints'], ['Sessions'], ['Stunden'], ['Kilometer'], ['Schritte']])}
       <h3 class="field-label">Dauer</h3>${choice('ch-len', 'radio', [['1 Woche'], ['1 Monat', 1], ['3 Monate'], ['Ganzes Jahr']])}
       <h3 class="field-label">Wer macht mit</h3>${choice('ch-who', 'checkbox', people().map((p) => [esc(p.display_name), 1]))}
       <button type="button" class="btn primary block big" data-action="challenge-soon">Challenge starten</button>`);
   }
-  return { tab, page, create };
+  return { tab, page, rules, create };
 }
