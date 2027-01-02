@@ -1,6 +1,6 @@
 // Führung durch die echte App: alles wird abgedunkelt, ein helles Feld wandert von Stelle zu Stelle.
 // Tippen irgendwo oder „Weiter“ geht weiter, das X beendet die Führung.
-import { ICON } from './icons.js?v=58';
+import { ICON } from './icons.js?v=60';
 
 const PAD = 8; // Luft um die gezeigte Stelle
 const GAP = 14; // Abstand zwischen heller Stelle und Karte
