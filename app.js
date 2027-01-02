@@ -1,17 +1,17 @@
-import { createSupabaseApi } from './api.js?v=64';
-import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=64';
-import { ICON, sportIcon } from './icons.js?v=64';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=64';
-import { STATUS, goalChart, goalTrack, nextStop, outlook, suggest, yearSoFar } from './goal.js?v=64';
-import { createPhotos } from './photos.js?v=64';
-import { createPush } from './push.js?v=64';
-import { createChallenges } from './challenges.js?v=64';
-import { pointsFor } from './points.js?v=64';
-import { glide, leave, pop, slide } from './motion.js?v=64';
-import { createOnboarding, AGE_MAX } from './onboarding.js?v=64';
-import { startTour, exampleData } from './tour.js?v=64';
+import { createSupabaseApi } from './api.js?v=65';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=65';
+import { ICON, sportIcon } from './icons.js?v=65';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=65';
+import { STATUS, goalChart, goalTrack, nextStop, outlook, suggest, yearSoFar } from './goal.js?v=65';
+import { createPhotos } from './photos.js?v=65';
+import { createPush } from './push.js?v=65';
+import { createChallenges } from './challenges.js?v=65';
+import { pointsFor } from './points.js?v=65';
+import { glide, leave, pop, slide } from './motion.js?v=65';
+import { createOnboarding, AGE_MAX } from './onboarding.js?v=65';
+import { startTour, exampleData } from './tour.js?v=65';
 
-const VERSION = '1.35.0';
+const VERSION = '1.36.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -1727,6 +1727,24 @@ function askJoin(item, groups) {
   });
 }
 
+// Neues Training ohne Foto: einmal nachfragen. Antwort: 'post' (ohne Foto posten) oder '' (zurück ins Formular).
+// Ein hier gewähltes Foto landet wie sonst auch im Formular.
+function askPhoto() {
+  document.activeElement?.blur(); // Tastatur weg, sonst verdeckt sie die Frage
+  return new Promise((resolve) => {
+    const box = document.createElement('div');
+    box.className = 'ask';
+    box.innerHTML = `<div class="backdrop" data-action="ask" data-v=""></div>
+      <div class="ask-card" role="dialog" aria-modal="true" aria-labelledby="ask-title">
+        <h2 id="ask-title">Sicher ohne Foto posten?</h2>
+        <label class="btn primary block">${ICON.camera}<span>Foto hinzufügen</span><input type="file" accept="image/*" data-action="pick-photo" hidden></label>
+        <button type="button" class="btn ghost block" data-action="ask" data-v="post">Ohne Foto posten</button>
+      </div>`;
+    box.answer = (v) => { box.remove(); resolve(v); };
+    $sheet.append(box);
+  });
+}
+
 // mode: 'finish' (Timer beenden), 'manual' (nachtragen), 'edit' (Eintrag aus dem Feed ändern)
 function sessionSheet(mode, id, day) {
   const uid = state.user.id;
@@ -2068,7 +2086,7 @@ function updateSaveState() {
   const btn = document.getElementById('save-btn');
   if (!btn) return;
   btn.disabled = false;
-  btn.textContent = form.photo || form.mode === 'edit' ? 'Speichern' : 'Ohne Foto speichern';
+  btn.textContent = 'Speichern';
 }
 // Foto aus dem Formular nehmen. Ein schon gespeichertes wird erst mit „Speichern“ gelöscht, Abbrechen behält es.
 function removePhoto() {
@@ -2122,6 +2140,7 @@ async function saveSession(f) {
   }
   const btn = document.getElementById('save-btn');
   btn.disabled = true;
+  if (form.mode !== 'edit' && !form.photo && !(await askPhoto())) { updateSaveState(); return; }
   // Weiteres Training an diesem Tag: immer anbieten, es mit einer Session zusammenzulegen
   if (!old || dayKey(start) !== whenOf(old).day) {
     const groups = groupsOn(state.user.id, dayKey(start), form.session ? groupKey(form.session) : null);
@@ -2677,6 +2696,8 @@ $sheet.addEventListener('change', (e) => {
   document.getElementById('form-error').hidden = true;
   updateSaveState();
   t.value = '';
+  const ask = t.closest('.ask'); // aus der Rückfrage gewählt: zurück ins Formular, das Foto ist zu sehen
+  if (ask) { ask.answer(''); block.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
 });
 
 // Timer der laufenden Session

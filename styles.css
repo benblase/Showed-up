@@ -2,7 +2,7 @@
    Ausgewählt heißt überall: mintige Fläche (--accent-soft), dünner dunkler Rand (--picked), dunkelgrüne Schrift (--deep).
    Schrift: höchstens 600, Fließtext 400 bis 500. Alles in rem skaliert über html { font-size }.
    Tanne (--accent) für Aktivität und Aktionen, Limette (--pop) nur als Glanzpunkt. Alle Farben stehen hier oben. */
-@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=64) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=65) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
 :root {
   --bg: #f4f4f2;
   --surface: #ffffff;
@@ -423,6 +423,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
 .ask-row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 2px; font-weight: 500; }
 .ask-row + .ask-row { border-top: 1px solid var(--line); }
 .ask-row b { font-family: var(--display); font-weight: 600; white-space: nowrap; }
+.ask-card label.btn { margin-bottom: 0; font-size: 1rem; font-weight: 600; }
 #sheet { position: fixed; inset: 0; z-index: 50; pointer-events: none; }
 #sheet.open { pointer-events: auto; }
 .backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.38); animation: fade 0.2s; }
