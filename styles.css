@@ -1,6 +1,6 @@
 /* Showed Up · Tanne, Limette, Weiß
    Tanne (--accent) für Aktivität und Aktionen, Limette (--pop) nur als Glanzpunkt. Alle Farben stehen hier oben. */
-@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=50) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=51) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
 :root {
   --bg: #f4f4f2;
   --surface: #ffffff;
@@ -518,6 +518,14 @@ button:disabled:active { transform: none; }
   max-width: calc(100vw - 32px); width: max-content; opacity: 0; transition: 0.25s; pointer-events: none; text-align: center;
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
+#update { display: none; }
+#update.show {
+  position: fixed; left: 12px; right: 12px; bottom: calc(max(12px, calc(var(--safe-bottom) - 8px)) + 74px); z-index: 12; max-width: 480px; margin: 0 auto;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 9px 9px 18px; border-radius: 999px;
+  background: var(--ink); color: #fff; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22); animation: up 0.28s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+#update .btn { background: var(--pop); color: var(--on-pop); flex: none; }
+#update.show + #toast { bottom: calc(var(--safe-bottom) + 160px); }
 #toast.error { background: var(--danger); }
 
 /* Jahresrückblick */

@@ -1,13 +1,13 @@
-import { createSupabaseApi } from './api.js?v=50';
-import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=50';
-import { ICON, sportIcon } from './icons.js?v=50';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=50';
-import { STATUS, goalChart, outlook, suggest, yearSoFar } from './goal.js?v=50';
-import { createPhotos } from './photos.js?v=50';
-import { createChallenges } from './challenges.js?v=50';
-import { glide, leave, pop, slide } from './motion.js?v=50';
+import { createSupabaseApi } from './api.js?v=51';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=51';
+import { ICON, sportIcon } from './icons.js?v=51';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=51';
+import { STATUS, goalChart, outlook, suggest, yearSoFar } from './goal.js?v=51';
+import { createPhotos } from './photos.js?v=51';
+import { createChallenges } from './challenges.js?v=51';
+import { glide, leave, pop, slide } from './motion.js?v=51';
 
-const VERSION = '1.23.1';
+const VERSION = '1.24.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -2481,7 +2481,7 @@ setInterval(tick, 1000);
 // Beim Zurückkehren in die App neu laden (z. B. wenn Lena eingecheckt hat)
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !state.ready || $sheet.classList.contains('open')) return;
-  if (updateReady) location.reload();
+  if (updateReady && !state.busy && !document.activeElement?.closest('form')) location.reload();
   else if (state.user) refresh();
 });
 
@@ -2516,13 +2516,35 @@ let updateReady = false;
 init();
 navigator.storage?.persist?.().catch(() => {}); // Anmeldung und letzten Stand nicht wegräumen lassen
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  // Neue Version geladen: sofort übernehmen, aber nie mitten in einer Eingabe
-  const hadVersion = Boolean(navigator.serviceWorker.controller);
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadVersion || updateReady) return;
-    updateReady = true;
-    if (state.user && !state.busy && !$sheet.classList.contains('open') && !document.activeElement?.closest('form')) location.reload();
+// Neue Version: lädt von selbst im Hintergrund. Ist sie da, kommt der Hinweis mit „Neu starten“.
+// Wer ihn übergeht, hat sie beim nächsten Zurückkehren in die App.
+const $update = document.getElementById('update');
+function showUpdate() {
+  updateReady = true;
+  if ($update.firstChild) return;
+  $update.innerHTML = '<b>Neue Version ist da</b><button class="btn sm">Neu starten</button>';
+  $update.classList.add('show');
+  $update.querySelector('button').addEventListener('click', (e) => {
+    e.currentTarget.disabled = true;
+    // Läuft noch ein Speichern, erst das zu Ende bringen
+    const restart = () => { if (state.busy) setTimeout(restart, 200); else location.reload(); };
+    restart();
   });
+}
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  let hasVersion = Boolean(navigator.serviceWorker.controller); // beim allerersten Besuch ist nichts neu
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hasVersion) showUpdate();
+    hasVersion = true;
+  });
+  // Das iPhone hält die App tagelang offen und sucht dabei nicht selbst nach Neuem
+  let checked = Date.now();
+  const check = async () => {
+    if (document.visibilityState !== 'visible' || Date.now() - checked < 60e3) return;
+    checked = Date.now();
+    try { await (await navigator.serviceWorker.getRegistration())?.update(); } catch { /* ohne Netz beim nächsten Mal */ }
+  };
   navigator.serviceWorker.register('sw.js').catch(() => {});
+  document.addEventListener('visibilitychange', check);
+  setInterval(check, 10 * 60e3);
 }

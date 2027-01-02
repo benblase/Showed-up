@@ -1,7 +1,7 @@
 // Service Worker: hält die App-Dateien offline vor. Daten kommen immer live von Supabase.
 // Jede Version hat eigene Adressen (?v=…), damit sich alte und neue Dateien nie mischen.
 // Hochzählen mit: node set-version.mjs <Version>
-const V = 50;
+const V = 51;
 const CACHE = `showedup-v${V}`;
 const CODE = ['styles.css', 'app.js', 'api.js', 'demo-api.js', 'sports.js', 'icons.js', 'goal.js', 'recap.js', 'photos.js', 'challenges.js', 'motion.js', 'config.js', 'fonts/archivo.woff2', 'vendor/supabase.js'];
 const FIXED = ['manifest.webmanifest', 'icons/apple-touch-icon.png', 'icons/icon-192.png'];
@@ -27,7 +27,7 @@ async function activate() {
 self.addEventListener('activate', (e) => { e.waitUntil(activate()); });
 
 // Eigene Dateien kommen sofort vom Gerät. Eine neue Version holt der Browser über diese Datei (V),
-// app.js lädt dann einmal neu.
+// app.js zeigt dann „Neu starten“.
 async function answer(req) {
   const c = await caches.open(CACHE);
   return (await c.match(req.mode === 'navigate' ? 'index.html' : req)) || (req.mode !== 'navigate' && await caches.match(req)) || fetch(req);
