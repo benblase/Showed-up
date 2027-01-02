@@ -38,6 +38,16 @@ export function outlook(goal, y) {
 }
 export const STATUS = { reached: 'Ziel erreicht', on: 'On track', close: 'Knapp dran', behind: 'Im Rückstand', lost: 'Nicht mehr erreichbar' };
 
+// Meilensteine bis zum Ziel. Das Ziel selbst ist das Ende des Balkens.
+const stops = (goal) => [10, 50, 100, 200, 300].filter((n) => n < goal);
+export const nextStop = (o) => stops(o.goal).find((n) => n > o.done) || 0;
+// Balken mit einer gestrichelten Linie und Zahl je Meilenstein
+export function goalTrack(o) {
+  const at = (n) => (n / o.goal) * 100;
+  const marks = stops(o.goal).map((n) => `<span class="${n <= o.done ? 'hit' : n === nextStop(o) ? 'next' : ''}${at(n) > 95 ? ' edge' : ''}" style="left:${at(n).toFixed(2)}%"><b>${n}</b></span>`).join('');
+  return `<div class="goal-bar"><div class="goal-track"><i style="width:${Math.min(100, at(o.done))}%"></i></div><div class="goal-marks" aria-hidden="true">${marks}</div></div>`;
+}
+
 // Verlauf: bisher (Linie), voraussichtlich (gestrichelt), Ziel (grau)
 export function goalChart(o) {
   const [W, H, L, R, T, B] = [330, 190, 2, 38, 10, 22];
