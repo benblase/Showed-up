@@ -1,13 +1,13 @@
-import { createSupabaseApi } from './api.js?v=52';
-import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=52';
-import { ICON, sportIcon } from './icons.js?v=52';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=52';
-import { STATUS, goalChart, outlook, suggest, yearSoFar } from './goal.js?v=52';
-import { createPhotos } from './photos.js?v=52';
-import { createChallenges } from './challenges.js?v=52';
-import { glide, leave, pop, slide } from './motion.js?v=52';
+import { createSupabaseApi } from './api.js?v=53';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=53';
+import { ICON, sportIcon } from './icons.js?v=53';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=53';
+import { STATUS, goalChart, goalTrack, nextStop, outlook, suggest, yearSoFar } from './goal.js?v=53';
+import { createPhotos } from './photos.js?v=53';
+import { createChallenges } from './challenges.js?v=53';
+import { glide, leave, pop, slide } from './motion.js?v=53';
 
-const VERSION = '1.25.0';
+const VERSION = '1.26.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -554,12 +554,11 @@ function monthsCard(uid) {
 const yearGoal = () => Number(me()?.year_goals?.[new Date().getFullYear()]) || 0;
 const myYear = () => yearSoFar(Object.keys(daysOf(state.user.id)).sort().map(dayDate), goalOf(state.user.id), new Date());
 const statusPill = (o) => `<span class="pill ${o.status === 'on' || o.status === 'reached' ? 'done' : ''}">${o.status === 'on' || o.status === 'reached' ? ICON.check : ''}${STATUS[o.status]}</span>`;
-const goalTrack = (o) => `<div class="goal-track"><i style="width:${Math.min(100, (o.done / o.goal) * 100)}%"></i></div>`;
 function goalBlock() {
   const goal = yearGoal();
   if (!goal) return '<button class="btn outline block goal-new" data-action="goal-edit">Jahresziel festlegen</button>';
   const o = outlook(goal, myYear());
-  return `<button class="goal-block" data-action="goal-page" aria-label="Jahresziel ${goal} aktive Tage, ${STATUS[o.status]}, voraussichtlich ${o.forecast}">
+  return `<button class="goal-block" data-action="goal-page" aria-label="Jahresziel ${goal} aktive Tage, ${STATUS[o.status]}, voraussichtlich ${o.forecast}${nextStop(o) ? `, nächster Meilenstein ${nextStop(o)}` : ''}">
     <div class="goal-line">${statusPill(o)}<b>Ziel ${goal}</b></div>${goalTrack(o)}
     <div class="goal-line"><span>Voraussichtlich</span><b>${o.forecast}</b></div></button>`;
 }

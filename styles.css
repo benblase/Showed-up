@@ -1,6 +1,6 @@
 /* Showed Up · Tanne, Limette, Weiß
    Tanne (--accent) für Aktivität und Aktionen, Limette (--pop) nur als Glanzpunkt. Alle Farben stehen hier oben. */
-@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=52) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=53) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
 :root {
   --bg: #f4f4f2;
   --surface: #ffffff;
@@ -648,8 +648,15 @@ button:disabled { cursor: default; }
 .goal-line > span:not(.pill) { font-size: 0.86rem; color: var(--muted); font-weight: 500; }
 .goal-line b { font-family: var(--display); font-weight: 800; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
 .goal-track { height: 10px; border-radius: 5px; background: var(--surface-2); overflow: hidden; }
-.goal-track i { display: block; height: 100%; min-width: 10px; border-radius: 5px; background: var(--bar); }
-.goal-page .goal-track { margin: 20px 0 10px; }
+.goal-track i { display: block; height: 100%; min-width: 5px; border-radius: 5px; background: var(--bar); }
+.goal-bar { position: relative; padding: 5px 0 22px; }
+.goal-marks span { position: absolute; top: 0; width: 2px; height: 20px; margin-left: -1px; background: repeating-linear-gradient(var(--muted) 0 3px, transparent 3px 5px); }
+.goal-marks .hit { background: repeating-linear-gradient(var(--accent) 0 3px, transparent 3px 5px); }
+.goal-marks .next { background: repeating-linear-gradient(var(--ink) 0 3px, transparent 3px 5px); }
+.goal-marks b { position: absolute; top: 22px; left: 50%; transform: translateX(-50%); font-size: 0.75rem; line-height: 1.2; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+.goal-marks .next b { font-weight: 700; color: var(--ink); }
+.goal-marks .edge b { left: auto; right: 0; transform: none; }
+.goal-page .goal-bar { margin: 15px 0 10px; }
 .goal-legend { display: flex; gap: 16px; margin: 24px 0 8px; font-size: 0.8rem; font-weight: 500; color: var(--muted); }
 .goal-legend span::before { content: ""; display: inline-block; width: 16px; margin-right: 6px; vertical-align: 3px; border-top: 2px solid var(--accent); }
 .goal-legend .coming::before { border-top-style: dashed; }
