@@ -1,8 +1,8 @@
 // Strava-Verlauf übernehmen: liest den eigenen Datenexport (ZIP oder activities.csv) nur auf dem Gerät.
 // Gespeichert werden Sportart, Zeit und Distanz. Titel, Texte, Fotos und GPS-Strecken bleiben in der Datei.
 // Übernommene Trainings tragen details.import (Zeitpunkt des Imports): daran hängen Rückgängig und „nicht im Feed“.
-import { ICON, sportIcon } from './icons.js?v=57';
-import { SPORT_GROUPS, sportById } from './sports.js?v=57';
+import { ICON, sportIcon } from './icons.js?v=58';
+import { SPORT_GROUPS, sportById } from './sports.js?v=58';
 
 const MAX_CSV = 200e6;
 const fail = (msg) => { throw new Error(msg); };
