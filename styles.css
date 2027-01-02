@@ -1,6 +1,6 @@
 /* Showed Up · Tanne, Limette, Weiß
    Tanne (--accent) für Aktivität und Aktionen, Limette (--pop) nur als Glanzpunkt. Alle Farben stehen hier oben. */
-@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=44) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=45) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
 :root {
   --bg: #f4f4f2;
   --surface: #ffffff;
@@ -144,8 +144,8 @@ button.metric:active, .flame:active { opacity: 0.55; }
 .band { background: var(--surface); margin: 0 -16px 16px; padding: 18px 16px; }
 .band-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .band-head h2, .section { font-family: var(--display); font-size: 1.15rem; font-weight: 800; }
-.pill { border: 1.5px solid var(--line); background: none; border-radius: 999px; min-height: 36px; padding: 5px 14px; font-size: 0.86rem; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
-.pill svg { width: 15px; height: 15px; }
+.pill { border: 1.5px solid var(--line); background: none; border-radius: 999px; min-height: 36px; padding: 5px 14px; font-size: 0.86rem; font-weight: 700; display: inline-grid; grid-auto-flow: column; align-items: baseline; align-content: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.pill svg { width: 1.2em; height: 1.2em; margin: 0 -2px 0 -3px; transform: translateY(0.2em); } /* Haken: steht auf der Grundlinie, so hoch wie die Großbuchstaben */
 .pill.done { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
 .streak-row { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; align-items: center; margin: 16px 0 18px; }
 .flame { position: relative; border: 0; background: none; padding: 0; display: grid; justify-items: center; color: var(--pop); }

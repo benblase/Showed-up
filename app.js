@@ -1,9 +1,9 @@
-import { createSupabaseApi } from './api.js?v=44';
-import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=44';
-import { ICON, sportIcon } from './icons.js?v=44';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=44';
-import { STATUS, goalChart, outlook, suggest, yearSoFar } from './goal.js?v=44';
-import { createPhotos } from './photos.js?v=44';
+import { createSupabaseApi } from './api.js?v=45';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=45';
+import { ICON, sportIcon } from './icons.js?v=45';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=45';
+import { STATUS, goalChart, outlook, suggest, yearSoFar } from './goal.js?v=45';
+import { createPhotos } from './photos.js?v=45';
 
 const VERSION = '1.19.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
@@ -584,7 +584,7 @@ function goalSheet(weekly, value) {
   const html = `<div class="sheet-bar"><button type="button" class="link" data-action="close-sheet">Abbrechen</button><h2>Jahresziel ${new Date().getFullYear()}</h2></div>
     <form data-form="year-goal">
       <section class="card">
-        <div class="goal-line"><span>Tage pro Woche</span>${avg ? `<span>Zuletzt im Schnitt ${dec1(avg)}</span>` : ''}</div>
+        <div class="goal-line"><span>Tage pro Woche</span>${avg ? `<span>Dein Schnitt ${dec1(avg)}</span>` : ''}</div>
         <div class="goal-week">${nums(7).map((_, i) => `<button type="button" class="${i + 1 === weekly ? 'on' : ''}" data-action="goal-week" data-n="${i + 1}" aria-pressed="${i + 1 === weekly}">${i + 1}</button>`).join('')}</div>
       </section>
       <section class="card">
@@ -592,7 +592,7 @@ function goalSheet(weekly, value) {
         <div class="stepper goal-step"><button type="button" data-action="goal-step" data-d="-5" aria-label="Fünf weniger">−</button>
           <input name="year_goal" type="number" inputmode="numeric" min="1" max="${so.total}" value="${value || tips.buffered}" required aria-label="Aktive Tage im Jahr">
           <button type="button" data-action="goal-step" data-d="5" aria-label="Fünf mehr">+</button></div>
-        ${tips ? `<div class="chips goal-tips">${[['Mit Puffer', tips.buffered], ['Ohne Puffer', tips.full]].map(([l, n]) => `<button type="button" class="chip" data-action="goal-tip" data-n="${n}">${l} ${n}</button>`).join('')}</div>` : ''}
+        ${tips ? `<div class="chips goal-tips">${[...new Set([tips.buffered, tips.full])].map((n) => `<button type="button" class="chip" data-action="goal-tip" data-n="${n}">${n} Tage</button>`).join('')}</div>` : ''}
       </section>
       <button class="btn primary block big">Speichern</button>
       ${old ? '<button type="button" class="btn ghost danger block" data-action="goal-remove">Ziel entfernen</button>' : ''}

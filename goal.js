@@ -36,7 +36,7 @@ export function outlook(goal, y) {
   const status = !missing ? 'reached' : missing > y.left ? 'lost' : y.forecast >= goal ? 'on' : y.forecast >= goal * 0.95 ? 'close' : 'behind';
   return { ...y, goal, missing, ahead, status, perWeek: y.left ? (missing / y.left) * 7 : 0 };
 }
-export const STATUS = { reached: 'Ziel erreicht', on: 'Du bist on track', close: 'Knapp am Ziel', behind: 'Du liegst zurück', lost: 'Nicht mehr erreichbar' };
+export const STATUS = { reached: 'Ziel erreicht', on: 'On track', close: 'Knapp dran', behind: 'Im Rückstand', lost: 'Nicht mehr erreichbar' };
 
 // Verlauf: bisher (Linie), voraussichtlich (gestrichelt), Ziel (grau)
 export function goalChart(o) {
