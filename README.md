@@ -9,7 +9,7 @@ Trainings-Tracker als Web-App (PWA). Kein Build-Schritt.
 ## Push-Benachrichtigungen
 
 Datenbank-Trigger legen Nachrichten in `private.pushes` ab und wecken die Edge Function `push`, die sie verschickt. Texte: `supabase/functions/push/texts.js`. Das Schlüsselpaar erzeugt die Function beim ersten Aufruf selbst, der geheime Teil bleibt in der Datenbank.
-Einrichten: Migration `2027-01-02_push.sql`, Function `push` ohne JWT-Prüfung veröffentlichen, einmal per POST aufrufen. Vor jedem Veröffentlichen der Function `cp sports.js supabase/functions/push/`, nach neuen Sportarten erneut veröffentlichen (sonst fehlt nur der Name der Sportart).
+Einrichten: Migration `2027-01-02_push.sql`, Function `push` ohne JWT-Prüfung veröffentlichen, einmal per POST aufrufen. Vor jedem Veröffentlichen der Function `node supabase/functions/push/sports.mjs`, nach neuen Sportarten erneut veröffentlichen (sonst fehlt nur der Name der Sportart).
 Ansehen ohne Konto: `?demo=push`. Prüfen: `supabase/tests/push.test.mjs`. Auf dem iPhone nur in der App auf dem Home-Bildschirm, ab iOS 16.4.
 
 ## Zugriff
@@ -28,6 +28,6 @@ update auth.users set encrypted_password = extensions.crypt('NEUES-PASSWORT', ex
 ## Entwickeln
 
 `python3 -m http.server` starten und `http://localhost:8000/?demo` öffnen (Beispieldaten, ohne Datenbank).
-Vor jedem Livegang `node set-version.mjs <Version>` ausführen. Das zählt die Dateiversion (`?v=…`) überall hoch, ohne sie bekommen die iPhones nichts Neues. Neue Code-Dateien auch in `sw.js` (`CODE`) und `set-version.mjs` (`FILES`) eintragen. Sportarten und ihre Gruppen stehen in `sports.js`, Icons ([Phosphor](https://phosphoricons.com), MIT, und [Material Design Icons](https://pictogrammers.com), Apache 2.0) in `icons.js`. Schrift: Archivo (OFL, `fonts/OFL.txt`).
+Vor jedem Livegang `node set-version.mjs <Version>` ausführen. Das zählt die Dateiversion (`?v=…`) überall hoch, ohne sie bekommen die iPhones nichts Neues. Offene Apps suchen beim Zurückkehren und alle 10 Minuten nach der neuen Version und zeigen dann „Neu starten“. Neue Code-Dateien auch in `sw.js` (`CODE`) und `set-version.mjs` (`FILES`) eintragen. Die Rechnung zum Jahresziel (Vorschlag, Prognose, Verlauf) steht in `goal.js`. Sportarten und ihre Gruppen stehen in `sports.js`, Icons ([Phosphor](https://phosphoricons.com), MIT, und [Material Design Icons](https://pictogrammers.com), Apache 2.0) in `icons.js`. Schrift: Archivo (OFL, `fonts/OFL.txt`).
 Der Schlüssel in `config.js` ist der öffentliche Publishable Key. Den Secret-Key niemals eintragen.
 Die Content-Security-Policy in `index.html` erlaubt nur eigene Dateien und Supabase: keine Inline-Skripte, keine fremden Server. Alles, was Nutzer eingeben (auch `sport`), im HTML mit `esc()` ausgeben.

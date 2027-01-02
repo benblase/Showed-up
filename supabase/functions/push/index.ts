@@ -1,6 +1,6 @@
 // Verschickt offene Push-Benachrichtigungen. Geweckt von der Datenbank (private.push_wake).
 // Der Aufruf braucht keinen Ausweis: er kann nur anstoßen, was ohnehin gleich rausgeht, und die Antwort verrät nichts.
-// sports.js ist eine Kopie aus dem Hauptordner: vor dem Veröffentlichen kopieren (README).
+// sports.js entsteht vor dem Veröffentlichen aus der Sportliste der App: node sports.mjs (README).
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { textFor } from './texts.js';
 import { newKeys, send } from './webpush.js';

@@ -1,6 +1,6 @@
 // Push-Benachrichtigungen: Schalter im Profil, einmalige Frage, Anmeldung dieses Geräts.
 // Auf dem iPhone gibt es sie nur in der App auf dem Home-Bildschirm (ab iOS 16.4), nicht im Safari-Tab.
-const KINDS = [['training', 'Deine Crew trainiert'], ['comments', 'Kommentare'], ['reactions', 'Reaktionen'], ['friends', 'Freundesanfragen']];
+const KINDS = [['training', 'Check-ins der Crew'], ['finished', 'Beendete Trainings'], ['comments', 'Kommentare'], ['reactions', 'Reaktionen'], ['friends', 'Freundesanfragen']];
 const ASKED = 'showedup-push-gefragt';
 const MINE = 'showedup-push'; // Profil, für das dieses Gerät eingeschaltet ist
 const get = (k) => { try { return localStorage.getItem(k); } catch { return null; } };

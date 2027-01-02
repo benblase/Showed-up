@@ -41,7 +41,22 @@ select t.ok(t.got() = '', 'ältere Trainings melden nichts');
 insert into public.sessions (user_id, started_at, ended_at, details) values (t.id('Lena'), now(), now(), '{"import": "2027-01-01"}');
 select t.ok(t.got() = '', 'importierte Trainings melden nichts');
 insert into public.sessions (user_id, started_at, ended_at) values (t.id('Lena'), now(), now());
-select t.ok(t.got() = 'Ben:done Ozan:done', 'heute nachgetragen');
+select t.ok((select string_agg(distinct kind, ' ') from private.pushes) = 'done', 'heute nachgetragen: nur fertig, kein Check-in');
+select t.ok(t.got() = 'Ben:done Ozan:done', 'nachgetragen meldet sich einmal');
+
+-- Check-in und gleich danach fertig: beide kommen an, auch kurz nach einem nachgetragenen Training
+insert into public.sessions (user_id, started_at, ended_at) values (t.id('Lena'), now(), now());
+delete from public.sessions where user_id = t.id('Lena') and ended_at is null;
+insert into public.sessions (user_id, sport) values (t.id('Lena'), 'padel');
+set role authenticated; select t.as('Lena');
+update public.sessions set ended_at = now(), sport = 'padel' where user_id = t.id('Lena') and ended_at is null; reset role;
+select t.ok((select count(*) from private.pushes where kind = 'start') = 2 and (select count(*) from private.pushes where kind = 'done') = 4, 'Beenden wird von der 30-Minuten-Grenze nicht verschluckt');
+update public.sessions set ended_at = now(), note = 'x' where user_id = t.id('Lena') and sport = 'padel';
+select t.ok((select count(*) from private.pushes) = 6, 'späteres Bearbeiten meldet nichts');
+select t.got();
+insert into public.sessions (user_id, started_at) values (t.id('Lena'), now() - interval '3 days');
+update public.sessions set ended_at = now() - interval '70 hours' where user_id = t.id('Lena') and ended_at is null;
+select t.ok(t.got() = '', 'vergessenes altes Training meldet nichts');
 
 -- Kommentare, Reaktionen, alte Inhalte
 insert into public.sessions (id, user_id, started_at, ended_at) values
@@ -77,9 +92,12 @@ set role authenticated; select public.remove_friend(t.id('Ben')); reset role; se
 
 -- Ausschalten und abmelden
 set role authenticated; select t.as('Ben');
-insert into public.push_prefs (user_id, training) values (t.id('Ben'), false) on conflict (user_id) do update set training = false; reset role;
+insert into public.push_prefs (user_id, finished) values (t.id('Ben'), false); reset role;
 insert into public.sessions (user_id, started_at, ended_at) values (t.id('Lena'), now(), now());
-select t.ok(t.got() = 'Ozan:done', 'Ben hat Trainings ausgeschaltet');
+select t.ok(t.got() = 'Ozan:done', 'Ben hat beendete Trainings ausgeschaltet');
+insert into public.sessions (user_id) values (t.id('Lena'));
+select t.ok(t.got() = 'Ben:start Ozan:start', 'Check-ins bekommt Ben weiter');
+delete from public.sessions where ended_at is null;
 set role authenticated; select t.as('Henna'); select public.push_register(t.ep('Ozan'), repeat('A', 87), repeat('B', 22)); reset role;
 insert into public.sessions (user_id, started_at, ended_at) values (t.id('Lena'), now(), now());
 select t.ok(t.got() = '', 'Gerät gehört nach neuem Login nur noch Henna');

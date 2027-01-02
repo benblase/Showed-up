@@ -1,11 +1,14 @@
-import { createSupabaseApi } from './api.js?v=43';
-import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=43';
-import { ICON, sportIcon } from './icons.js?v=43';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=43';
-import { createPhotos } from './photos.js?v=43';
-import { createPush } from './push.js?v=43';
+import { createSupabaseApi } from './api.js?v=53';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=53';
+import { ICON, sportIcon } from './icons.js?v=53';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=53';
+import { STATUS, goalChart, outlook, suggest, yearSoFar } from './goal.js?v=53';
+import { createPhotos } from './photos.js?v=53';
+import { createPush } from './push.js?v=53';
+import { createChallenges } from './challenges.js?v=53';
+import { glide, leave, pop, slide } from './motion.js?v=53';
 
-const VERSION = '1.17.2';
+const VERSION = '1.26.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -300,7 +303,7 @@ function showStage(el) {
 // Inhalt über der unteren Leiste: der gewählte Tab oder die oberste Unterseite.
 // Eine Unterseite ist ein Eintrag { kind, … } in state.pages. PAGES[kind](page) liefert { title, count, html }.
 // Kopf mit Zurück, Wischen zurück und die alte Scrollposition kommen für alle von hier.
-const PAGES = { list: listView, person: personView, friends: friendsView };
+const PAGES = { list: listView, person: personView, friends: friendsView, goal: goalView, profile: profileView, post: postView, challenge: (page) => challenges.page(page) };
 const topPage = () => state.pages[state.pages.length - 1];
 function openPage(page) {
   if ($sheet.classList.contains('open')) closeSheet();
@@ -314,10 +317,16 @@ function closePage() {
   render();
   document.getElementById('scroll').scrollTop = page.y;
 }
+// Oben links: auf Home das eigene Profil, im Feed und in der Statistik das Nachtragen
+function topLeft(tab) {
+  if (tab === 'home') return `<button class="me-btn" data-action="profile" aria-label="Dein Profil">${avatar(state.user.id)}</button>`;
+  if (tab === 'challenges') return '<span></span>';
+  return `<button class="round-btn" data-action="manual" aria-label="Training nachtragen">${ICON.plus}</button>`;
+}
 function screen(pages, tab) {
   const page = pages[pages.length - 1];
-  const views = { home: homeView, feed: feedView, stats: statsView, profile: profileView };
-  const titles = { home: 'Showed Up', feed: 'Feed', stats: 'Statistik', profile: 'Profil' };
+  const views = { home: homeView, feed: feedView, stats: statsView, challenges: () => challenges.tab() };
+  const titles = { home: 'Showed Up', feed: 'Feed', stats: 'Statistik', challenges: 'Challenges' };
   drawing = pages;
   const sub = page && PAGES[page.kind](page);
   const error = state.loadError ? `<div class="card error-card">${esc(state.loadError)}</div>` : '';
@@ -330,7 +339,7 @@ function screen(pages, tab) {
       <h1 class="top-title">${esc(sub.title)}</h1>
       <b class="top-count">${sub.count ?? ''}</b>
     </header>` : `<header class="top">
-      <button class="round-btn" data-action="manual" aria-label="Training nachtragen">${ICON.plus}</button>
+      ${topLeft(tab)}
       <div class="top-title">${titles[tab]}</div>
       ${tab === 'home' ? friendsButton() : `<button class="round-btn" data-action="refresh" aria-label="Aktualisieren">${ICON.refresh}</button>`}
     </header>`}
@@ -358,12 +367,12 @@ function render() {
       ${tab('home', 'Home', ICON.home)}${tab('feed', 'Feed', ICON.feed)}
       <button class="tab-start ${active ? 'live' : ''}" data-action="${active ? 'live' : 'start'}" aria-label="${active ? 'Laufende Session ansehen' : 'Check-in'}">
         <span class="rec"></span>${active ? timer(active) : '<span>Check-in</span>'}</button>
-      ${tab('stats', 'Statistik', ICON.chart)}${tab('profile', 'Profil', avatar(uid, 'nav'))}`);
+      ${tab('stats', 'Statistik', ICON.chart)}${tab('challenges', 'Challenges', ICON.trophy)}`);
   tick();
 }
 // Nach dem Start die anderen Tabs unsichtbar vorbereiten, damit schon das erste Antippen sofort wirkt
 function warmUp() {
-  const next = ['feed', 'stats', 'home', 'profile'].find((t) => !stages.has(t));
+  const next = ['feed', 'stats', 'home', 'challenges'].find((t) => !stages.has(t));
   if (!next || !state.user || !stages.size) return;
   if (document.visibilityState === 'visible' && !swipe && !back) paint(next, []);
   setTimeout(warmUp, 150);
@@ -498,7 +507,7 @@ function homeView() {
 
   return `<section class="band streak">
       <div class="band-head"><h2>Deine Woche</h2>
-        <button class="pill ${n >= goal ? 'done' : ''}" data-action="tab" data-tab="profile">${n >= goal ? ICON.check : ''}Wochenziel ${n}/${goal}</button></div>
+        <button class="pill ${n >= goal ? 'done' : ''}" data-action="profile" data-v="settings">${n >= goal ? ICON.check : ''}Wochenziel ${n}/${goal}</button></div>
       <div class="streak-row">
         <button class="flame ${streak ? '' : 'out'}" data-action="stats-at" data-range="week" aria-label="Serie: ${streak} ${streak === 1 ? 'Woche' : 'Wochen'} mit erreichtem Wochenziel">${ICON.flame}<b class="d${String(streak).length}">${streak}</b><span>${streak === 1 ? 'Woche' : 'Wochen'}</span></button>
         ${weekStrip(ws)}
@@ -514,13 +523,13 @@ function homeView() {
     ${sportsCard(uid)}`;
 }
 
-// Aktive Tage im laufenden Jahr, darunter die letzten vier Monate mit einem Punkt pro Tag, der aktuelle zuerst
+// Aktive Tage im laufenden Jahr, darunter der aktuelle Monat mit einem Punkt pro Tag. Die drei Monate davor klappen auf.
 function monthsCard(uid) {
   const now = new Date();
   const y = now.getFullYear();
   const days = daysOf(uid);
   const count = (from, to) => daysShowed(uid, from, to).size;
-  const rows = [0, 1, 2, 3].map((back) => {
+  const [current, ...earlier] = [0, 1, 2, 3].map((back) => {
     const from = new Date(y, now.getMonth() - back, 1);
     const end = new Date(from.getFullYear(), from.getMonth() + 1, 1);
     const dots = nums(addDays(end, -1).getDate()).map((_, i) => {
@@ -529,23 +538,121 @@ function monthsCard(uid) {
     }).join('');
     const name = fmtDate(from, { month: 'long' });
     const n = count(from, end);
-    return `<button class="mrow" data-action="stats-at" data-range="month" data-at="${dayKey(from)}" aria-label="${name}, ${n} aktive Tage"><span>${name}</span><b>${n}</b><div>${dots}</div></button>`;
-  }).join('');
+    return `<button class="mrow" data-action="stats-at" data-range="month" data-at="${dayKey(from)}" aria-label="${name}, ${n} aktive Tage"><span>${name}</span><b>${n}${ICON.next}</b><div>${dots}</div></button>`;
+  });
+  const open = Boolean(state.monthsOpen);
   const year = 'data-action="stats-at" data-range="year"';
   return `${sectionHead(y, year, 'Statistik')}<section class="card months">
     <button class="metric huge" ${year}><span>Aktive Tage</span><b>${count(new Date(y, 0, 1), new Date(y + 1, 0, 1))}</b></button>
-    ${rows}
+    ${goalBlock()}
+    ${current}
+    <button class="months-more" data-action="months-more" aria-expanded="${open}">Frühere Monate${ICON.down}</button>
+    <div class="months-old"${open ? '' : ' inert'}><div>${earlier.join('')}</div></div>
   </section>`;
+}
+
+// Jahresziel: nur für die eigene Person. Die Rechnung steht in goal.js
+const yearGoal = () => Number(me()?.year_goals?.[new Date().getFullYear()]) || 0;
+const myYear = () => yearSoFar(Object.keys(daysOf(state.user.id)).sort().map(dayDate), goalOf(state.user.id), new Date());
+const statusPill = (o) => `<span class="pill ${o.status === 'on' || o.status === 'reached' ? 'done' : ''}">${o.status === 'on' || o.status === 'reached' ? ICON.check : ''}${STATUS[o.status]}</span>`;
+const goalTrack = (o) => `<div class="goal-track"><i style="width:${Math.min(100, (o.done / o.goal) * 100)}%"></i></div>`;
+function goalBlock() {
+  const goal = yearGoal();
+  if (!goal) return '<button class="btn outline block goal-new" data-action="goal-edit">Jahresziel festlegen</button>';
+  const o = outlook(goal, myYear());
+  return `<button class="goal-block" data-action="goal-page" aria-label="Jahresziel ${goal} aktive Tage, ${STATUS[o.status]}, voraussichtlich ${o.forecast}">
+    <div class="goal-line">${statusPill(o)}<b>Ziel ${goal}</b></div>${goalTrack(o)}
+    <div class="goal-line"><span>Voraussichtlich</span><b>${o.forecast}</b></div></button>`;
+}
+function goalView() {
+  const y = new Date().getFullYear();
+  const goal = yearGoal();
+  const title = `Jahresziel ${y}`;
+  if (!goal) return { title, html: `<section class="card">${goalBlock()}</section>` };
+  const o = outlook(goal, myYear());
+  const days = (n) => `${n} ${n === 1 ? 'Tag' : 'Tage'}`;
+  return { title, html: `<section class="card goal-page">
+      <div class="kpi-main"><button class="metric huge" data-action="list" data-from="${y}-01-01" data-to="${y + 1}-01-01"><span>Voraussichtlich</span><b>${o.forecast}</b></button>${statusPill(o)}</div>
+      ${goalTrack(o)}
+      <div class="goal-line"><span>Aktive Tage</span><b>${o.done}/${goal}</b></div>
+      ${goalChart(o)}
+      <div class="metrics tiles">
+        ${metric(o.ahead < 0 ? 'Rückstand' : 'Vorsprung', days(Math.abs(o.ahead)))}
+        ${metric('Fehlen noch', days(o.missing))}
+        ${o.status === 'lost' || o.status === 'reached' ? '' : metric('Nötig pro Woche', dec1(o.perWeek))}
+      </div>
+    </section>
+    <button class="btn outline block" data-action="goal-edit">Ziel ändern</button>` };
+}
+// Ziel festlegen: Tage pro Woche wählen, daraus kommt der Vorschlag fürs Jahr. Die Zahl bleibt frei änderbar.
+function goalSheet(weekly, value) {
+  const old = yearGoal();
+  const so = myYear();
+  const tips = weekly && suggest(weekly, so);
+  const ws = startOfWeek(new Date());
+  const from = addDays(ws, -84);
+  const first = Object.keys(daysOf(state.user.id)).sort()[0];
+  const avg = first && dayDate(first) <= from ? daysShowed(state.user.id, from, ws).size / 12 : 0;
+  const html = `<div class="sheet-bar"><button type="button" class="link" data-action="close-sheet">Abbrechen</button><h2>Jahresziel ${new Date().getFullYear()}</h2></div>
+    <form data-form="year-goal">
+      <section class="card">
+        <div class="goal-line"><span>Tage pro Woche</span>${avg ? `<span>Dein Schnitt ${dec1(avg)}</span>` : ''}</div>
+        <div class="goal-week">${nums(7).map((_, i) => `<button type="button" class="${i + 1 === weekly ? 'on' : ''}" data-action="goal-week" data-n="${i + 1}" aria-pressed="${i + 1 === weekly}">${i + 1}</button>`).join('')}</div>
+      </section>
+      <section class="card">
+        <div class="goal-line"><span>Aktive Tage im Jahr</span></div>
+        <div class="stepper goal-step"><button type="button" data-action="goal-step" data-d="-5" aria-label="Fünf weniger">−</button>
+          <input name="year_goal" type="number" inputmode="numeric" min="1" max="${so.total}" value="${value || tips.buffered}" required aria-label="Aktive Tage im Jahr">
+          <button type="button" data-action="goal-step" data-d="5" aria-label="Fünf mehr">+</button></div>
+        ${tips ? `<div class="chips goal-tips">${[...new Set([tips.buffered, tips.full])].map((n) => `<button type="button" class="chip" data-action="goal-tip" data-n="${n}">${n} Tage</button>`).join('')}</div>` : ''}
+      </section>
+      <button class="btn primary block big">Speichern</button>
+      ${old ? '<button type="button" class="btn ghost danger block" data-action="goal-remove">Ziel entfernen</button>' : ''}
+    </form>`;
+  // Ist das Blatt schon offen, nur den Inhalt tauschen, sonst fährt es bei jedem Antippen neu hoch
+  if (goalInput()) $sheet.querySelector('.sheet-body').innerHTML = html; else openSheet(html);
+  markTip();
+}
+const goalInput = () => $sheet.querySelector('[name=year_goal]');
+function markTip(value) {
+  const input = goalInput();
+  if (value) { input.value = Math.min(Number(input.max), Math.max(1, value)); pop(input, 0.92); }
+  for (const b of $sheet.querySelectorAll('[data-action=goal-tip]')) b.classList.toggle('on', b.dataset.n === input.value);
+}
+async function saveGoal(value) {
+  await run(async () => {
+    const { [new Date().getFullYear()]: _, ...year_goals } = me().year_goals || {};
+    if (value) year_goals[new Date().getFullYear()] = value;
+    await api.updateProfile(state.user.id, { year_goals });
+    Object.assign(me(), { year_goals });
+    closeSheet();
+    if (!value && topPage()?.kind === 'goal') state.pages.pop();
+    changed();
+    if (value && topPage()?.kind !== 'goal') openPage({ kind: 'goal' });
+  }, value ? 'Jahresziel gespeichert.' : 'Jahresziel entfernt.');
 }
 const sectionHead = (title, attrs, link = 'Alle ansehen') => `<div class="section-head"><h3 class="section">${title}</h3><button class="link" ${attrs}>${link}</button></div>`;
 
-// Neueste Bilder von allen oder einer Person, Tippen springt zum Beitrag im Feed
-const photoSessions = (uid) => state.sessions.filter((s) => s.ended_at && s.photo_path && (!uid || s.user_id === uid)).slice(0, 6);
-function photosCard(uid) {
-  const list = photoSessions(uid);
+// Neueste Bilder von allen auf Home, Tippen springt zum Beitrag im Feed
+const withPhoto = indexed((sessions) => sessions.filter((s) => s.ended_at && s.photo_path));
+const photoSessions = () => withPhoto(state.sessions).slice(0, 6);
+function photosCard() {
+  const list = photoSessions();
   if (!list.length) return '';
-  return `${uid ? '<h3 class="section">Neueste Bilder</h3>' : sectionHead('Neu im Feed', 'data-action="tab" data-tab="feed"')}<div class="photos">${list.map((s) => `<button class="photo-card" data-action="feed-at" data-id="${s.id}" aria-label="${esc(joinNames(peopleOf(s)))}, ${esc(sportName(s.sport))}"><i data-photo="${esc(s.photo_path)}"></i><span>${avatars(s, 'sm')}${esc(sportName(s.sport))}</span></button>`).join('')}</div>`;
+  return `${sectionHead('Neu im Feed', 'data-action="tab" data-tab="feed"')}<div class="photos">${list.map((s) => `<button class="photo-card" data-action="feed-at" data-id="${s.id}" aria-label="${esc(joinNames(peopleOf(s)))}, ${esc(sportName(s.sport))}"><i data-photo="${esc(s.photo_path)}"></i><span>${avatars(s, 'sm')}${esc(sportName(s.sport))}</span></button>`).join('')}</div>`;
 }
+// Alle Fotos einer Person als Kacheln, neueste zuerst. Tippen öffnet den Beitrag als Unterseite
+function photoGrid(uid) {
+  const list = withPhoto(state.sessions).filter((s) => s.user_id === uid);
+  if (!list.length) return '<div class="empty">Noch keine Fotos.</div>';
+  return `<div class="tiles-grid">${list.map((s) => `<button data-action="post" data-id="${s.id}" data-photo="${esc(s.photo_path)}" data-lazy data-thumb aria-label="${esc(sportName(s.sport))}, ${dayLabel(whenOf(s).day)}"></button>`).join('')}</div>`;
+}
+function postView({ id }) {
+  const s = state.sessions.find((x) => x.id === id);
+  return { title: s ? fmtDate(dayDate(whenOf(s).day), { day: 'numeric', month: 'long', year: 'numeric' }) : 'Session', html: s ? postCard(s) : '<div class="empty">Diese Session gibt es nicht mehr.</div>' };
+}
+// Umschalter auf den Profilseiten: erst die Fotos, daneben der Rest
+const profileTabs = (view, other) => `<div class="seg seg2 profile-tabs" role="tablist">${[['photos', 'Fotos'], other].map(([k, l]) => `<button role="tab" aria-selected="${view === k}" class="${view === k ? 'on' : ''}" data-action="profile-view" data-v="${k}">${l}</button>`).join('')}</div>`;
 function recentCard(uid) {
   const mine = state.sessions.filter((s) => s.user_id === uid && s.ended_at);
   if (!mine.length) return '';
@@ -731,6 +838,7 @@ function toggleReaction(id, emoji) {
     socialChanged(id);
   };
   show(on);
+  if (on) pop([...stage().querySelectorAll(`[data-social="${id}"] .react`)].find((x) => x.dataset.emoji === emoji), 0.5);
   reactQueue = reactQueue.then(() => api.setReaction(row, on)).then(
     () => { state.rev++; }, // ein Laden von davor ist jetzt veraltet
     (e) => { if (state.user?.id === row.user_id) { show(!on); toast(errMsg(e), true); } },
@@ -976,6 +1084,7 @@ function statsView() {
     <div class="pager" id="pager">
       <div class="page">${statsPage(range, period().statsAnchor || now)}</div>
     </div>
+    ${uid === state.user.id ? `<h3 class="section">Jahresziel ${now.getFullYear()}</h3><section class="card">${goalBlock()}</section>` : ''}
     ${weeksCard(uid)}
     ${records ? `<h3 class="section">Rekorde</h3>
     <section class="card list">${records}</section>` : ''}`;
@@ -1198,7 +1307,7 @@ $app.addEventListener('pointerup', backEnd);
 $app.addEventListener('pointercancel', backEnd);
 $app.addEventListener('click', (e) => { if (back?.on) { e.preventDefault(); e.stopPropagation(); } }, true);
 // Profilseite einer Person: wer gerade trainiert, das Jahr in Zahlen, Bilder und die ganze Statistik
-function personView({ id }) {
+function personView({ id, view = 'photos' }) {
   const now = new Date();
   const y = now.getFullYear();
   const ws = startOfWeek(now);
@@ -1211,11 +1320,9 @@ function personView({ id }) {
       ${metric('Diese Woche', `${daysShowed(id, ws, addDays(ws, 7)).size}/${goalOf(id)}`)}
       ${metric('Serie', `${streak} ${streak === 1 ? 'Woche' : 'Wochen'}`)}
     </section>
-    ${photosCard(id)}
-    ${recentCard(id)}
-    <h3 class="section">Statistik</h3>
-    ${statsView()}
-    ${id === state.user.id ? '' : `<button class="btn ghost danger block" data-action="friend-remove" data-id="${id}">Freundschaft beenden</button>`}`;
+    ${profileTabs(view, ['stats', 'Statistik'])}
+    ${view === 'photos' ? photoGrid(id) : `${statsView()}
+    ${recentCard(id)}`}`;
   return { title: nameOf(id), html };
 }
 
@@ -1227,18 +1334,21 @@ function friendsButton() {
 }
 const letter = (name) => `<span class="avatar guest">${esc(name.slice(0, 1))}</span>`;
 // Die Suche steht als eigener Abschnitt davor und bleibt beim Neuzeichnen stehen, sonst ginge die Tastatur zu
-function friendsView({ q = '' }) {
+function friendsView({ q = '', edit = false }) {
   const plain = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const hit = (p) => plain(p.display_name).includes(plain(q.trim()));
   const friends = state.profiles.filter((p) => p.id !== state.user.id).filter(hit);
   const asked = requests().filter(hit);
   const others = state.people.filter((p) => p.relation === 'sent' || p.relation === 'none').filter(hit);
-  const block = (title, rows) => (rows.length ? `<h3 class="section">${title}</h3><section class="card list friends">${rows.join('')}</section>` : '');
+  const block = (title, rows, link = '') => (rows.length ? `${link ? `<div class="section-head"><h3 class="section">${title}</h3>${link}</div>` : `<h3 class="section">${title}</h3>`}<section class="card list friends">${rows.join('')}</section>` : '');
   const html = `<label class="search">${ICON.search}<input type="search" name="people" placeholder="Name suchen" aria-label="Name suchen" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search"></label>
     ${block('Anfragen', asked.map((p) => `<div class="row">${letter(p.display_name)}<span>${esc(p.display_name)}</span>
       <button class="btn ghost sm" data-action="friend-answer" data-id="${p.id}" aria-label="${esc(p.display_name)} ablehnen">Ablehnen</button>
       <button class="btn primary sm" data-action="friend-answer" data-accept="1" data-id="${p.id}" aria-label="${esc(p.display_name)} annehmen">Annehmen</button></div>`))}
-    ${block('Deine Crew', friends.map((p) => `<button class="row" data-action="person" data-id="${p.id}">${avatar(p.id)}<span>${esc(p.display_name)}</span><b>${ICON.next}</b></button>`))}
+    ${block('Deine Crew', friends.map((p) => (edit
+    ? `<div class="row">${avatar(p.id)}<span>${esc(p.display_name)}</span><button class="btn ghost sm danger" data-action="friend-remove" data-id="${p.id}" aria-label="Freundschaft mit ${esc(p.display_name)} beenden">Entfernen</button></div>`
+    : `<button class="row" data-action="person" data-id="${p.id}">${avatar(p.id)}<span>${esc(p.display_name)}</span><b>${ICON.next}</b></button>`)),
+    `<button class="link" data-action="friends-edit">${edit ? 'Fertig' : 'Bearbeiten'}</button>`)}
     ${block('Alle Accounts', others.map((p) => `<div class="row">${letter(p.display_name)}<span>${esc(p.display_name)}</span>${p.relation === 'sent'
     ? `<button class="btn ghost sm" data-action="friend-remove" data-id="${p.id}" aria-label="Anfrage an ${esc(p.display_name)} zurückziehen">Angefragt</button>`
     : `<button class="btn primary sm" data-action="friend-ask" data-id="${p.id}" aria-label="${esc(p.display_name)} zur Crew hinzufügen">Zur Crew hinzufügen</button>`}</div>`))}
@@ -1304,15 +1414,27 @@ async function friendChange(fn, okMsg) {
   await run(async () => { await fn(); state.rev++; await refreshNow(); }, okMsg);
 }
 
-function profileView() {
+const challenges = createChallenges({
+  esc, avatar, openSheet: (html) => openSheet(html),
+  people: () => state.profiles,
+  month: (d) => fmtDate(d, { month: 'long' }),
+  score(by, uid, from, to) {
+    if (by === 'days') return daysShowed(uid, from, to).size;
+    const list = state.sessions.filter((s) => s.user_id === uid && s.ended_at && s.sport === by && whenOf(s).t >= from && whenOf(s).t < to);
+    return list.reduce((sum, s) => sum + (by === 'run' ? Number(s.details?.distance_km) || 0 : minutesOf(s) / 60), 0);
+  },
+});
+
+function profileView({ view = 'photos' }) {
   const p = me() || {};
   const has = Boolean(state.avatars[p.id]);
-  return `<section class="me">
+  const html = `<section class="me">
       <label class="me-photo">${avatar(p.id, 'xl')}<i>${ICON.camera}</i><input type="file" accept="image/*" data-action="pick-avatar" aria-label="Profilbild wählen" hidden></label>
       <h1>${esc(p.display_name)}</h1>
-      ${has ? '<button class="link" data-action="avatar-remove">Profilbild entfernen</button>' : ''}
+      ${has && view === 'settings' ? '<button class="link" data-action="avatar-remove">Profilbild entfernen</button>' : ''}
     </section>
-    <form class="card" data-form="profile">
+    ${profileTabs(view, ['settings', 'Einstellungen'])}
+    ${view === 'photos' ? photoGrid(p.id) : `<form class="card" data-form="profile">
       <label>Anzeigename<input name="display_name" value="${esc(p.display_name)}" required maxlength="30"></label>
       <label>Wochenziel in aktiven Tagen
         <div class="stepper"><button type="button" data-action="goal" data-d="-1" aria-label="Weniger">−</button>
@@ -1322,7 +1444,8 @@ function profileView() {
     </form>
     ${push.html()}
     ${api.demo ? '' : '<button class="btn ghost block" data-action="logout">Abmelden</button>'}
-    <div class="version">Showed Up ${VERSION}</div>`;
+    <div class="version">Showed Up ${VERSION}</div>`}`;
+  return { title: 'Profil', html };
 }
 
 // ---------- Abschluss-Overlay (Beenden und Nachtragen) ----------
@@ -1332,6 +1455,7 @@ function openSheet(html, cls = '') {
   photos.fill($sheet);
 }
 function closeSheet() {
+  leave($sheet);
   $sheet.classList.remove('open');
   $sheet.innerHTML = '';
   if (form?.previewUrl) URL.revokeObjectURL(form.previewUrl);
@@ -1377,7 +1501,9 @@ function sportPicker(selected) {
 const newPick = (timer) => { pick = { timer, edit: false, open: new Set() }; };
 function renderPicker() {
   const box = document.getElementById('sport-picker');
-  if (box) box.innerHTML = sportPicker(form?.sport);
+  // Dieselbe Sportart steht oben und in ihrer Gruppe: beide bewegen sich für sich
+  const key = (el) => el.dataset.group || `${el.closest('.sport-groups') ? 'all' : 'top'} ${el.dataset.sport || el.textContent}`;
+  if (box) glide(box, '.sport-tile, .sport-group, .field-label', key, () => { box.innerHTML = sportPicker(form?.sport); });
 }
 function toggleFavorite(id) {
   const favs = favoritesOf(state.user.id);
@@ -1526,7 +1652,7 @@ function sessionSheet(mode, id, day) {
 
     <div id="sport-fields"></div>
 
-    <div class="field-label">Dabei</div>
+    <div class="field-label">Sportpartner</div>
     <div class="chips" id="with-chips"></div>
 
     <label>Notiz<textarea name="note" rows="2" maxlength="280">${mode === 'edit' ? esc(src.note) : ''}</textarea></label>
@@ -1565,30 +1691,34 @@ function pickSport(id) {
   if (sportById(id).fields.includes('steps')) toggleWheel('steps');
 }
 
-// Wer dabei sein kann: die anderen Profile und Personen aus früheren Sessions
+// Zur Auswahl stehen nur die eigenen Freunde, häufige Sportpartner zuerst.
+// Frei eingetippte Namen gelten für die eine Session und werden später nicht vorgeschlagen.
 function companionsOf(uid) {
-  const names = state.profiles.filter((p) => p.id !== uid).map((p) => p.display_name);
-  for (const s of state.sessions) {
-    if (s.user_id !== uid) continue;
-    for (const n of peopleOf(s).slice(1)) if (!names.includes(n)) names.push(n);
-    if (names.length >= 8) break;
-  }
-  return names;
+  const n = new Map();
+  for (const s of state.sessions) if (s.user_id === uid) for (const id of s.details?.with_ids || []) n.set(id, (n.get(id) || 0) + 1);
+  const count = (p) => n.get(p.id) || 0;
+  return state.profiles.filter((p) => p.id !== uid).sort((a, b) => count(b) - count(a)).map((p) => p.display_name);
 }
+const chipKey = (el) => el.dataset.value || '+';
 const joinNames = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} und ${a[a.length - 1]}`);
+// Crew mit Bild (wird mit dem Konto verknüpft), eingetippte Namen ohne
 function renderWithChips() {
   const box = document.getElementById('with-chips');
   if (!box) return;
-  box.innerHTML = form.companions.map((n) => `<button type="button" class="chip ${form.with.includes(n) ? 'on' : ''}" data-action="chip" data-group="with" data-value="${esc(n)}">${esc(n)}</button>`).join('')
-    + addChip('with', '+ Person', 'Person hinzufügen');
+  glide(box, '.chip', chipKey, () => { box.innerHTML = form.companions.map((n) => {
+    const p = state.profiles.find((x) => x.id !== state.user.id && x.display_name === n);
+    return `<button type="button" class="chip ${p ? 'crew-chip' : ''} ${form.with.includes(n) ? 'on' : ''}" data-action="chip" data-group="with" data-value="${esc(n)}">${p ? avatar(p.id, 'sm') : ''}${esc(n)}</button>`;
+  }).join('') + addChip('with', '+ Name eintippen', 'Person ohne Konto eintippen'); });
+  photos.fill(box);
 }
 // Eingabefeld in Chip-Form am Ende einer Auswahl
 const addChip = (group, text, label) => `<span class="chip chip-add" data-v="${text}"><input name="${group}_new" size="1" maxlength="30" placeholder="${text}" aria-label="${label}" autocomplete="off" enterkeyhint="done"></span>`;
 const ADD = { with_new: addWith, workout_new: () => addOwn('workout'), variant_new: () => addOwn('variant') };
 function addWith() {
   const input = $sheet.querySelector('input[name=with_new]');
-  const n = input?.value.trim();
-  if (!n) return;
+  const typed = input?.value.trim();
+  if (!typed) return;
+  const n = form.companions.find((c) => sameText(c, typed)) || typed; // „lena“ wählt Lena aus der Crew
   if (!form.companions.includes(n)) form.companions.push(n);
   if (!form.with.includes(n)) form.with.push(n);
   renderWithChips();
@@ -1617,10 +1747,11 @@ function optionsOf(group) {
 function renderOptions(group) {
   const on = [form[group] || []].flat();
   document.getElementById(`${group}-edit`).textContent = form.catEdit ? 'Fertig' : 'Bearbeiten';
-  document.getElementById(`${group}-chips`).innerHTML = optionsOf(group).map((v) => (form.catEdit
+  const box = document.getElementById(`${group}-chips`);
+  glide(box, '.chip', chipKey, () => { box.innerHTML = optionsOf(group).map((v) => (form.catEdit
     ? `<button type="button" class="chip chip-edit" data-action="cat" data-group="${group}" data-value="${esc(v)}">${esc(myCat(v))}${ICON.pencil}</button>`
     : `<button type="button" class="chip ${on.includes(v) ? 'on' : ''}" data-action="chip" data-group="${group}" data-value="${esc(v)}">${esc(myCat(v))}</button>`)).join('')
-    + (form.catEdit ? '' : addChip(group, '+ Neu', 'Kategorie hinzufügen'));
+    + (form.catEdit ? '' : addChip(group, '+ Neu', 'Kategorie hinzufügen')); });
 }
 const catText = (t) => { const x = (t || '').trim().replace(/\s+/g, ' '); return x && x[0].toUpperCase() + x.slice(1); };
 function addOwn(group) {
@@ -1929,7 +2060,7 @@ function signedOut() {
   try { localStorage.removeItem(CACHE); } catch { /* egal */ }
   photos.clear();
   push.signedOut().catch(() => {});
-  Object.assign(state, { user: null, profiles: [], people: [], histories: {}, signup: false, sessions: [], reactions: [], comments: [], avatars: {}, tab: 'home', feedCount: FEED_FIRST, loadError: null, statsAnchor: null, pages: [] });
+  Object.assign(state, { user: null, profiles: [], people: [], histories: {}, signup: false, sessions: [], reactions: [], comments: [], avatars: {}, tab: 'home', feedCount: FEED_FIRST, loadError: null, statsAnchor: null, monthsOpen: false, pages: [] });
   state.rev++;
   if ($sheet.classList.contains('open')) closeSheet();
   render();
@@ -1942,6 +2073,7 @@ function putSession(row) {
 }
 function dropSession(id) {
   state.sessions = state.sessions.filter((s) => s.id !== id);
+  if (topPage()?.kind === 'post' && topPage().id === id) closePage();
   changed();
 }
 
@@ -2055,11 +2187,12 @@ async function run(fn, okMsg) {
 function goTab(tab) {
   if (tab !== state.tab) {
     if (tab === 'feed') state.feedCount = FEED_FIRST; // beginnt wieder oben
-    if (tab === 'profile' && stages.has(tab)) drawn.delete(stages.get(tab).firstElementChild); // nicht Gespeichertes verwerfen
   }
-  state.pages = [];
-  state.tab = tab;
+  // Das Profil liegt als Unterseite über Home
+  state.pages = tab === 'profile' ? [{ kind: 'profile', y: 0 }] : [];
+  state.tab = tab === 'profile' ? 'home' : tab;
 }
+const segOn = () => stage().querySelector('.seg:not(.profile-tabs) .on');
 async function onAction(el, x) {
   const a = el.dataset.action;
   if (a === 'list') {
@@ -2074,7 +2207,14 @@ async function onAction(el, x) {
     return;
   }
   if (a === 'live') { liveSheet(); return; }
+  if (a === 'profile') { openPage({ kind: 'profile', view: el.dataset.v }); return; }
+  if (a === 'profile-view') { topPage().view = el.dataset.v; slide(() => stage().querySelector('.profile-tabs .on'), render); return; }
+  if (a === 'post') { openPage({ kind: 'post', id: el.dataset.id }); return; }
+  if (a === 'challenge') { openPage({ kind: 'challenge', id: el.dataset.id }); return; }
+  if (a === 'challenge-new') { challenges.create(); return; }
+  if (a === 'challenge-soon') { closeSheet(); toast('Challenges kommen bald. Das hier ist eine Vorschau.'); return; }
   if (a === 'friends') { openPage({ kind: 'friends' }); return; }
+  if (a === 'friends-edit') { topPage().edit = !topPage().edit; render(); return; }
   if (a === 'invite') { await invite(); return; }
   if (a === 'friend-ask') { await friendChange(() => api.askFriend(el.dataset.id)); return; }
   if (a === 'friend-answer') {
@@ -2096,12 +2236,12 @@ async function onAction(el, x) {
   }
   if (a === 'auth-mode') { state.signup = !state.signup; render(); return; }
   if (a === 'list-open') { const l = topPage(); l.id = l.id === el.dataset.id ? null : el.dataset.id; render(); return; }
-  if (a === 'list-all') { Object.assign(topPage(), { all: Boolean(el.dataset.all), id: null }); render(); scrollTop(); return; }
+  if (a === 'list-all') { Object.assign(topPage(), { all: Boolean(el.dataset.all), id: null }); slide(segOn, render); scrollTop(); return; }
   if (a === 'back') { if (!back) closePage(); return; }
   if (a === 'records') { recordsSheet(el.dataset.kind); return; }
   if (a === 'recap') { openRecap(Number(el.dataset.year)); return; }
   if (a === 'recap-go') { recapGo(Number(el.dataset.d)); return; }
-  if (a === 'range') { Object.assign(period(), { statsRange: el.dataset.range, statsAnchor: null }); render(); return; }
+  if (a === 'range') { Object.assign(period(), { statsRange: el.dataset.range, statsAnchor: null }); slide(segOn, render); return; }
   if (a === 'shift') {
     const pager = stage().querySelector('#pager');
     const dir = Number(el.dataset.d);
@@ -2112,7 +2252,7 @@ async function onAction(el, x) {
     settle(dir);
     return;
   }
-  if (a === 'tab') { goTab(el.dataset.tab); render(); scrollTop(); return; }
+  if (a === 'tab') { slide(() => document.querySelector('#tabbar .on'), () => { goTab(el.dataset.tab); render(); }); scrollTop(); return; }
   if (a === 'refresh') { el.classList.add('spin'); await refresh(); el.classList.remove('spin'); return; }
   if (a === 'push') { await run(() => push.toggle(el.dataset.kind)); return; }
   if (a === 'push-on') {
@@ -2127,12 +2267,18 @@ async function onAction(el, x) {
   }
   if (a === 'start') { startSheet(); return; }
   if (a === 'sport') {
-    if (form) { pickSport(el.dataset.sport); return; }
+    if (form) { pickSport(el.dataset.sport); pop($sheet.querySelector('.sport-head'), 0.94); return; }
     await run(async () => {
       el.classList.add('on');
       const row = await api.startSession(state.user.id, el.dataset.sport);
       closeSheet(); goTab('home'); putSession(row); scrollTop();
     }, 'Timer läuft. Gutes Training!');
+    return;
+  }
+  if (a === 'months-more') { // nur umschalten statt neu zeichnen, damit es gleitet
+    state.monthsOpen = !state.monthsOpen;
+    el.setAttribute('aria-expanded', state.monthsOpen);
+    el.nextElementSibling.inert = !state.monthsOpen;
     return;
   }
   if (a === 'sport-group') {
@@ -2218,11 +2364,13 @@ async function onAction(el, x) {
     if (group === 'with') {
       form.with = form.with.includes(value) ? form.with.filter((w) => w !== value) : [...form.with, value];
       el.classList.toggle('on');
+      pop(el);
       return;
     }
     if (group === 'workout') {
       form.workout = form.workout.includes(value) ? form.workout.filter((w) => w !== value) : [...form.workout, value];
       el.classList.toggle('on');
+      pop(el);
     } else {
       form[group] = form[group] === value ? null : value;
       renderOptions(group);
@@ -2245,9 +2393,16 @@ async function onAction(el, x) {
     return;
   }
   if (a === 'photo') { const url = await photos.get(el.dataset.photo); if (url) openSheet(`<img class="photo-full" src="${esc(url)}" alt="Foto zur Session" data-action="close-sheet">`, 'full'); return; }
+  if (a === 'goal-page') { openPage({ kind: 'goal' }); return; }
+  if (a === 'goal-edit') { goalSheet(yearGoal() ? 0 : goalOf(state.user.id), yearGoal()); return; }
+  if (a === 'goal-week') { goalSheet(Number(el.dataset.n)); pop($sheet.querySelector('.goal-week .on')); return; }
+  if (a === 'goal-tip') { markTip(Number(el.dataset.n)); return; }
+  if (a === 'goal-step') { markTip(Math.max(1, Number(goalInput().value) + Number(el.dataset.d))); return; }
+  if (a === 'goal-remove') { await saveGoal(0); return; }
   if (a === 'goal') {
     const input = el.closest('form').weekly_goal;
     input.value = Math.min(7, Math.max(1, Number(input.value) + Number(el.dataset.d)));
+    pop(input, 0.92);
     return;
   }
 }
@@ -2296,6 +2451,7 @@ async function onSubmit(formEl) {
     });
     return;
   }
+  if (kind === 'year-goal') { await saveGoal(Math.round(Number(f.get('year_goal')))); return; }
   if (kind === 'session') await saveSession(f);
 }
 
@@ -2331,6 +2487,7 @@ window.visualViewport?.addEventListener('resize', fitKeyboard);
 window.visualViewport?.addEventListener('scroll', fitKeyboard);
 // Eingabe wächst mit dem Namen
 $sheet.addEventListener('input', (e) => {
+  if (e.target.name === 'year_goal') { markTip(); return; }
   const reactTo = e.target.dataset.reactInput;
   if (reactTo) {
     const emoji = firstEmoji(e.target.value);
@@ -2374,7 +2531,7 @@ setInterval(tick, 1000);
 // Beim Zurückkehren in die App neu laden (z. B. wenn Lena eingecheckt hat)
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !state.ready || $sheet.classList.contains('open')) return;
-  if (updateReady) location.reload();
+  if (updateReady && !state.busy && !document.activeElement?.closest('form')) location.reload();
   else if (state.user) refresh();
 });
 
@@ -2409,18 +2566,40 @@ let updateReady = false;
 init();
 navigator.storage?.persist?.().catch(() => {}); // Anmeldung und letzten Stand nicht wegräumen lassen
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  // Neue Version geladen: sofort übernehmen, aber nie mitten in einer Eingabe
-  const hadVersion = Boolean(navigator.serviceWorker.controller);
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadVersion || updateReady) return;
-    updateReady = true;
-    if (state.user && !state.busy && !$sheet.classList.contains('open') && !document.activeElement?.closest('form')) location.reload();
+// Neue Version: lädt von selbst im Hintergrund. Ist sie da, kommt der Hinweis mit „Neu starten“.
+// Wer ihn übergeht, hat sie beim nächsten Zurückkehren in die App.
+const $update = document.getElementById('update');
+function showUpdate() {
+  updateReady = true;
+  if ($update.firstChild) return;
+  $update.innerHTML = '<b>Neue Version ist da</b><button class="btn sm">Neu starten</button>';
+  $update.classList.add('show');
+  $update.querySelector('button').addEventListener('click', (e) => {
+    e.currentTarget.disabled = true;
+    // Läuft noch ein Speichern, erst das zu Ende bringen
+    const restart = () => { if (state.busy) setTimeout(restart, 200); else location.reload(); };
+    restart();
   });
+}
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  let hasVersion = Boolean(navigator.serviceWorker.controller); // beim allerersten Besuch ist nichts neu
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hasVersion) showUpdate();
+    hasVersion = true;
+  });
+  // Das iPhone hält die App tagelang offen und sucht dabei nicht selbst nach Neuem
+  let checked = Date.now();
+  const check = async () => {
+    if (document.visibilityState !== 'visible' || Date.now() - checked < 60e3) return;
+    checked = Date.now();
+    try { await (await navigator.serviceWorker.getRegistration())?.update(); } catch { /* ohne Netz beim nächsten Mal */ }
+  };
   navigator.serviceWorker.register('sw.js').catch(() => {});
   navigator.serviceWorker.addEventListener('message', (e) => { // Benachrichtigung angetippt, App war schon offen
     if (typeof e.data?.open !== 'string') return;
     link = e.data.open;
     if (state.user) refresh();
   });
+  document.addEventListener('visibilitychange', check);
+  setInterval(check, 10 * 60e3);
 }

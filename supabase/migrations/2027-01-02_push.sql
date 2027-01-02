@@ -6,7 +6,8 @@ create extension if not exists pg_net with schema extensions;
 -- 1) Was will ich bekommen? Ohne Zeile gilt alles als an, verschickt wird aber nur an angemeldete Geräte.
 create table public.push_prefs (
   user_id   uuid primary key references public.profiles (id) on delete cascade,
-  training  boolean not null default true,
+  training  boolean not null default true, -- Check-in
+  finished  boolean not null default true, -- Training beendet oder nachgetragen
   comments  boolean not null default true,
   reactions boolean not null default true,
   friends   boolean not null default true
@@ -83,22 +84,27 @@ $$ begin
 end $$;
 
 -- 6) Anlässe
--- Training: beim Einchecken, sonst beim Nachtragen am selben Tag. Nie für ältere Trainings. Höchstens alle 30 Minuten je Person.
+-- Training: beim Einchecken ('start') und wenn es fertig ist ('done'), beides getrennt abwählbar.
+-- Nachgetragene Trainings melden sich einmal als 'done', und nur am selben Tag. Ältere nie.
+-- Je Person höchstens ein 'start' und ein nachgetragenes 'done' in 30 Minuten. Das Beenden eines laufenden Trainings zählt dabei nicht mit.
 create function private.push_on_session() returns trigger
 language plpgsql security definer set search_path = '' as
-$$ declare v uuid; begin
+$$ declare v uuid; v_kind text; v_live boolean := tg_op = 'UPDATE'; begin
   if new.details ? 'import' then return null; end if; -- aus Strava übernommen: steht auch nicht im Feed
-  if (new.ended_at is null and new.started_at between now() - interval '3 hours' and now() + interval '5 minutes')
-    or (new.ended_at is not null and (new.started_at at time zone 'Europe/Berlin')::date = (now() at time zone 'Europe/Berlin')::date) then
-    for v in select private.friends_of(new.user_id) loop
-      if private.can_see(v, new) and not exists (select 1 from private.pushes p where p.to_id = v and p.actor_id = new.user_id
-        and p.kind in ('start', 'done') and p.created_at > now() - interval '30 minutes') then
-        perform private.push_add(v, 'training', case when new.ended_at is null then 'start' else 'done' end, new.user_id, new.id,
-          jsonb_build_object('sport', new.sport, 'minutes', round(extract(epoch from new.ended_at - new.started_at) / 60)));
-      end if;
-    end loop;
-    perform private.push_wake();
+  if new.ended_at is null then
+    if new.started_at between now() - interval '3 hours' and now() + interval '5 minutes' then v_kind := 'start'; end if;
+  elsif (new.started_at at time zone 'Europe/Berlin')::date = (now() at time zone 'Europe/Berlin')::date
+    or (v_live and new.ended_at > now() - interval '3 hours') then v_kind := 'done';
   end if;
+  if v_kind is null then return null; end if;
+  for v in select private.friends_of(new.user_id) loop
+    if private.can_see(v, new) and (v_live or not exists (select 1 from private.pushes p where p.to_id = v and p.actor_id = new.user_id
+      and p.kind = v_kind and p.created_at > now() - interval '30 minutes')) then
+      perform private.push_add(v, case v_kind when 'start' then 'training' else 'finished' end, v_kind, new.user_id, new.id,
+        jsonb_build_object('sport', new.sport, 'minutes', round(extract(epoch from new.ended_at - new.started_at) / 60)));
+    end if;
+  end loop;
+  perform private.push_wake();
   return null;
 exception when others then raise warning 'push: %', sqlerrm; return null;
 end $$;
@@ -149,6 +155,8 @@ exception when others then raise warning 'push: %', sqlerrm; return null;
 end $$;
 
 create trigger push_on_session after insert on public.sessions for each row execute function private.push_on_session();
+create trigger push_on_session_end after update of ended_at on public.sessions for each row
+  when (old.ended_at is null and new.ended_at is not null) execute function private.push_on_session();
 create trigger push_on_comment after insert on public.comments for each row execute function private.push_on_comment();
 create trigger push_on_reaction after insert on public.reactions for each row execute function private.push_on_reaction();
 create trigger push_on_friendship after insert or update of status on private.friendships for each row execute function private.push_on_friendship();

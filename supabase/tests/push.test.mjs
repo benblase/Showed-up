@@ -1,11 +1,11 @@
 // Prüft Verschlüsselung, Absenderausweis und Texte ohne Netz. Aufruf: npm i --no-save http_ece && node supabase/tests/push.test.mjs
 import assert from 'node:assert/strict';
 import { createECDH, randomBytes, createPublicKey, verify } from 'node:crypto';
-import { copyFileSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import * as ece from 'http_ece';
 
 const dir = new URL('../functions/push/', import.meta.url);
-copyFileSync(new URL('../../sports.js', import.meta.url), new URL('sports.js', dir));
+await import(new URL('sports.mjs', dir));
 const { newKeys, send } = await import(new URL('webpush.js', dir));
 const { textFor } = await import(new URL('texts.js', dir));
 rmSync(new URL('sports.js', dir));

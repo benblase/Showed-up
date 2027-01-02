@@ -118,7 +118,7 @@ export function createSupabaseApi(cfg) {
       await sb.auth.signOut({ scope: 'local' });
     },
     async getProfiles() {
-      return check(await sb.from('profiles').select('id, display_name, weekly_goal, categories, favorites, created_at').order('created_at').order('id'));
+      return check(await sb.from('profiles').select('id, display_name, weekly_goal, year_goals, categories, favorites, created_at').order('created_at').order('id'));
     },
     // Alle in der App: { id, display_name, relation: friend | sent | received | none, since }
     async listPeople() { return check(await sb.rpc('people')); },
@@ -217,8 +217,8 @@ export function createSupabaseApi(cfg) {
     async pushRegister(endpoint, p256dh, auth) { check(await sb.rpc('push_register', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth })); },
     async pushForget(endpoint) { check(await sb.rpc('push_forget', { p_endpoint: endpoint })); },
     async pushPrefs() {
-      const row = check(await sb.from('push_prefs').select('training, comments, reactions, friends').maybeSingle());
-      return row || { training: true, comments: true, reactions: true, friends: true };
+      const row = check(await sb.from('push_prefs').select('training, finished, comments, reactions, friends').maybeSingle());
+      return row || { training: true, finished: true, comments: true, reactions: true, friends: true };
     },
     async savePushPrefs(id, prefs) { check(await sb.from('push_prefs').upsert({ user_id: id, ...prefs })); },
     async photoUrls(paths) {
