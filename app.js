@@ -1,13 +1,13 @@
-import { createSupabaseApi } from './api.js?v=51';
-import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=51';
-import { ICON, sportIcon } from './icons.js?v=51';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=51';
-import { STATUS, goalChart, outlook, suggest, yearSoFar } from './goal.js?v=51';
-import { createPhotos } from './photos.js?v=51';
-import { createChallenges } from './challenges.js?v=51';
-import { glide, leave, pop, slide } from './motion.js?v=51';
+import { createSupabaseApi } from './api.js?v=52';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=52';
+import { ICON, sportIcon } from './icons.js?v=52';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=52';
+import { STATUS, goalChart, outlook, suggest, yearSoFar } from './goal.js?v=52';
+import { createPhotos } from './photos.js?v=52';
+import { createChallenges } from './challenges.js?v=52';
+import { glide, leave, pop, slide } from './motion.js?v=52';
 
-const VERSION = '1.24.0';
+const VERSION = '1.25.0';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
