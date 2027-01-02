@@ -1,16 +1,16 @@
-import { createSupabaseApi } from './api.js?v=58';
-import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=58';
-import { ICON, sportIcon } from './icons.js?v=58';
-import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=58';
-import { STATUS, goalChart, goalTrack, nextStop, outlook, suggest, yearSoFar } from './goal.js?v=58';
-import { createPhotos } from './photos.js?v=58';
-import { createChallenges } from './challenges.js?v=58';
-import { pointsFor } from './points.js?v=58';
-import { glide, leave, pop, slide } from './motion.js?v=58';
-import { createOnboarding, AGE_MAX } from './onboarding.js?v=58';
-import { startTour, exampleData } from './tour.js?v=58';
+import { createSupabaseApi } from './api.js?v=59';
+import { SPORTS, SPORT_GROUPS, DEFAULT_FAVORITES, MAX_FAVORITES, WORKOUTS, MIN_STEPS, sportById, sportName } from './sports.js?v=59';
+import { ICON, sportIcon } from './icons.js?v=59';
+import { longestRun, milestones, perfectWeeks, plusDays, recapPages, recapView, weekYear, yearRecap } from './recap.js?v=59';
+import { STATUS, goalChart, goalTrack, nextStop, outlook, suggest, yearSoFar } from './goal.js?v=59';
+import { createPhotos } from './photos.js?v=59';
+import { createChallenges } from './challenges.js?v=59';
+import { pointsFor } from './points.js?v=59';
+import { glide, leave, pop, slide } from './motion.js?v=59';
+import { createOnboarding, AGE_MAX } from './onboarding.js?v=59';
+import { startTour, exampleData } from './tour.js?v=59';
 
-const VERSION = '1.31.0';
+const VERSION = '1.31.1';
 const ME_COLOR = 'var(--accent)'; // Farben stehen in styles.css
 const OTHER_COLORS = ['var(--other-1)', 'var(--other-2)'];
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -858,7 +858,6 @@ function scrollToPost(id) {
   if (post && post !== stage().querySelector('.post')) stage().scrollTop = post.offsetTop - stage().querySelector('.top').offsetHeight - 8;
 }
 // Karte einer Session, im Feed und hinter den Zahlen der Statistik
-const sweatOf = (s) => pointsFor({ sport: s.sport, mins: minutesOf(s), km: Number(s.details?.distance_km) || 0, steps: stepsOf(s) });
 function postCard(s) {
   const uid = state.user.id;
   const d = s.details || {};
@@ -867,11 +866,9 @@ function postCard(s) {
   const km = Number(d.distance_km) || 0;
   const facts = mins || !d.no_clock ? [fmtDur(mins)] : [];
   if (km) facts.push(`${dec1(km)} km`);
-  if (km && mins && sp.pace) { const p = Math.round((mins / km) * 60); facts.push(`${Math.floor(p / 60)}:${pad(p % 60)} /km`); }
-  if (km && mins && sp.speed) facts.push(`${dec1(km / (mins / 60))} km/h`);
+  if (km && mins && sp.pace) { const p = Math.round((mins / km) * 60); facts.push(`Ø ${Math.floor(p / 60)}:${pad(p % 60)} /km`); }
+  if (km && mins && sp.speed) facts.push(`Ø ${dec1(km / (mins / 60))} km/h`);
   if (stepsOf(s)) facts.push(`${fmtSteps(stepsOf(s))} Schritte`);
-  const sweat = sweatOf(s);
-  if (sweat) facts.push(`<span class="sweat" role="img" aria-label="${sweat} Sweatpoints">${ICON.drop}${sweat}</span>`);
   const tags = catTags(s);
   const joined = [...new Set(groupOf(s).map((x) => x.sport))];
   const round = roundOf(s);
@@ -1466,6 +1463,8 @@ async function friendChange(fn, okMsg) {
   await run(async () => { await fn(); state.rev++; await refreshNow(); }, okMsg);
 }
 
+// Sweatpoints gibt es nur in den Challenges, nicht am Training selbst
+const sweatOf = (s) => pointsFor({ sport: s.sport, mins: minutesOf(s), km: Number(s.details?.distance_km) || 0, steps: stepsOf(s) });
 const challenges = createChallenges({
   esc, avatar, openSheet: (html) => openSheet(html),
   people: () => state.profiles,

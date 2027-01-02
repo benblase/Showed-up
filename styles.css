@@ -1,6 +1,6 @@
 /* Showed Up · Tanne, Limette, Weiß
    Tanne (--accent) für Aktivität und Aktionen, Limette (--pop) nur als Glanzpunkt. Alle Farben stehen hier oben. */
-@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=58) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+@font-face { font-family: Archivo; src: url(fonts/archivo.woff2?v=59) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
 :root {
   --bg: #f4f4f2;
   --surface: #ffffff;
@@ -716,8 +716,6 @@ button.ch-cover:active { opacity: 0.85; }
 .ch-input { margin: 0 0 16px; }
 .ch-more b { display: flex; align-items: center; gap: 8px; }
 @media (max-width: 359px) { .tabbar button { font-size: 0.62rem; } }
-.sweat { display: inline-flex; align-items: center; gap: 3px; }
-.sweat svg { width: 16px; height: 16px; color: var(--accent); }
 
 /* Onboarding */
 .onb { height: 100%; display: flex; flex-direction: column; max-width: 480px; margin: 0 auto; }
